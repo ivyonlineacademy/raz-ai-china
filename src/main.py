@@ -1,0 +1,23 @@
+from fastapi import FastAPI
+from src.routes import (
+    auth, student, books, vocab, grammar, quiz,
+    speaking, reports, teacher, parent
+)
+
+app = FastAPI(title="IvyRead Backend", version="1.0.0")
+
+# Routers
+app.include_router(auth.router, prefix="/api/v1/auth", tags=["Auth"])
+app.include_router(student.router, prefix="/api/v1/student", tags=["Student"])
+app.include_router(books.router, prefix="/api/v1/books", tags=["Books"])
+app.include_router(vocab.router, prefix="/api/v1/vocab", tags=["Vocabulary"])
+app.include_router(grammar.router, prefix="/api/v1/grammar", tags=["Grammar"])
+app.include_router(quiz.router, prefix="/api/v1/quiz", tags=["Comprehension"])
+app.include_router(speaking.router, prefix="/api/v1/speaking", tags=["Speaking"])
+app.include_router(reports.router, prefix="/api/v1/reports", tags=["Reports"])
+app.include_router(teacher.router, prefix="/api/v1/teacher", tags=["Teacher"])
+app.include_router(parent.router, prefix="/api/v1/parent", tags=["Parent"])
+
+@app.get("/")
+def root():
+    return {"message": "IvyRead Backend API is running!"}
