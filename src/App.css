@@ -1,0 +1,121 @@
+/* 🪄 Center and style main app container */
+#root {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 2rem;
+  text-align: center;
+  position: relative;
+  z-index: 1;
+  font-family: 'Poppins', sans-serif;
+}
+
+/* 🌱 Animated gradient background */
+body {
+  margin: 0;
+  padding: 0;
+  background: linear-gradient(135deg, #D1FAE5 0%, #A7F3D0 100%);
+  background-size: 200% 200%;
+  animation: gradientFlow 10s ease-in-out infinite;
+  overflow-x: hidden;
+}
+
+@keyframes gradientFlow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+/* 🌟 Logo with soft glow and hover shine */
+.logo {
+  height: 6em;
+  padding: 1.5em;
+  transition: all 0.4s ease;
+  filter: drop-shadow(0 0 0 rgba(0,0,0,0));
+}
+.logo:hover {
+  transform: scale(1.05);
+  filter: drop-shadow(0 0 12px rgba(6, 95, 70, 0.4));
+}
+
+/* Optional spinning for fun (for React logo or animated element) */
+@keyframes logo-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .logo.react {
+    animation: logo-spin infinite 15s linear;
+  }
+}
+
+/* 🎨 Feature cards or buttons (shared style) */
+.card {
+  padding: 2em;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1);
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+  cursor: pointer;
+}
+.card:hover {
+  transform: scale(1.05);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
+}
+
+/* ✨ Soft text and link styles */
+p, h1, h2, h3, h4 {
+  color: #065F46;
+  margin: 0.5em 0;
+}
+.read-the-docs {
+  color: #065F46;
+  font-weight: 500;
+  opacity: 0.8;
+}
+a {
+  color: #10B981;
+  text-decoration: none;
+  transition: color 0.3s;
+}
+a:hover {
+  color: #047857;
+}
+
+/* 🎈 Floating background accents (optional) */
+.bubble {
+  position: absolute;
+  border-radius: 50%;
+  opacity: 0.25;
+  animation: float 6s ease-in-out infinite;
+  z-index: 0;
+}
+
+.bubble1 {
+  width: 120px;
+  height: 120px;
+  background-color: #FBBF24;
+  top: 15%;
+  left: 10%;
+  animation-delay: 0s;
+}
+.bubble2 {
+  width: 80px;
+  height: 80px;
+  background-color: #60A5FA;
+  top: 45%;
+  right: 15%;
+  animation-delay: 2s;
+}
+.bubble3 {
+  width: 100px;
+  height: 100px;
+  background-color: #F472B6;
+  bottom: 10%;
+  left: 40%;
+  animation-delay: 4s;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-20px); }
+}
