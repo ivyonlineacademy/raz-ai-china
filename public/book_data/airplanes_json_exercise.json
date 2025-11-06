@@ -1,0 +1,60 @@
+{
+  "word_bank": [
+    "airplane",
+    "grow",
+    "machine",
+    "place",
+    "trick",
+    "way"
+  ],
+  "items": [
+    {
+      "id": 1,
+      "sentence_parts": [
+        "People can fly in an ",
+        "."
+      ],
+      "placeholder": "[BLANK_1]"
+    },
+    {
+      "id": 2,
+      "sentence_parts": [
+        "A library is a ",
+        " where you have to be quiet."
+      ],
+      "placeholder": "[BLANK_2]"
+    },
+    {
+      "id": 3,
+      "sentence_parts": [
+        "A crane is a ",
+        " that helps people lift large and heavy loads."
+      ],
+      "placeholder": "[BLANK_3]"
+    },
+    {
+      "id": 4,
+      "sentence_parts": [
+        "When hermit crabs ",
+        ", they find a new shell."
+      ],
+      "placeholder": "[BLANK_4]"
+    },
+    {
+      "id": 5,
+      "sentence_parts": [
+        "The ",
+        " I wear my hair is in a ponytail."
+      ],
+      "placeholder": "[BLANK_5]"
+    },
+    {
+      "id": 6,
+      "sentence_parts": [
+        "A ",
+        " is a way of doing something that helps you do it faster."
+      ],
+      "placeholder": "[BLANK_6]"
+    }
+  ]
+}

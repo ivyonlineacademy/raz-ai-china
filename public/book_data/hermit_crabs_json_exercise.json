@@ -1,0 +1,61 @@
+{
+  "word_bank": [
+    "colony",
+    "exoskeleton",
+    "molt",
+    "nocturnal",
+    "scavenger",
+    "tidal",
+    "pool"
+  ],
+  "items": [
+    {
+      "id": 1,
+      "sentence_parts": [
+        "A group of ants live in a ",
+        "."
+      ],
+      "placeholder": "[BLANK_1]"
+    },
+    {
+      "id": 2,
+      "sentence_parts": [
+        "Many animals ",
+        " as their bodies develop and grow."
+      ],
+      "placeholder": "[BLANK_2]"
+    },
+    {
+      "id": 3,
+      "sentence_parts": [
+        "A bat is a ",
+        " animal, which means it is active at night."
+      ],
+      "placeholder": "[BLANK_3]"
+    },
+    {
+      "id": 4,
+      "sentence_parts": [
+        "A wasp's body is covered by an ",
+        "."
+      ],
+      "placeholder": "[BLANK_4]"
+    },
+    {
+      "id": 5,
+      "sentence_parts": [
+        "You might expect to see sea anemones, barnacles, and snails in a ",
+        "."
+      ],
+      "placeholder": "[BLANK_5]"
+    },
+    {
+      "id": 6,
+      "sentence_parts": [
+        "A ",
+        " feeds on dead or rotting flesh."
+      ],
+      "placeholder": "[BLANK_6]"
+    }
+  ]
+}

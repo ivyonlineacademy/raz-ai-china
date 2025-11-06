@@ -1,0 +1,79 @@
+{
+  "word_bank": [
+    "coat",
+    "fire",
+    "ice",
+    "skates",
+    "mittens",
+    "sled",
+    "snow",
+    "snowman",
+    "winter"
+  ],
+  "items": [
+    {
+      "id": 1,
+      "sentence_parts": [
+        "Water usually puts out a ",
+        "."
+      ],
+      "placeholder": "[BLANK_1]"
+    },
+    {
+      "id": 2,
+      "sentence_parts": [
+        " are like gloves without a separate part for each finger",
+        "."
+      ],
+      "placeholder": "[BLANK_2]"
+    },
+    {
+      "id": 3,
+      "sentence_parts": [
+        "A ",
+        " is a long jacket that keeps me warm on cold days."
+      ],
+      "placeholder": "[BLANK_3]"
+    },
+    {
+      "id": 4,
+      "sentence_parts": [
+        "Boots with a blades on the bottom are called ",
+        "."
+      ],
+      "placeholder": "[BLANK_4]"
+    },
+    {
+      "id": 5,
+      "sentence_parts": [
+        "Frozen water that falls to the ground is called ",
+        "."
+      ],
+      "placeholder": "[BLANK_5]"
+    },
+    {
+      "id": 6,
+      "sentence_parts": [
+        " is the coldest season of the year.",
+        "."
+      ],
+      "placeholder": "[BLANK_6]"
+    },
+    {
+      "id": 7,
+      "sentence_parts": [
+        "We rode a ",
+        " down the snowy hill."
+      ],
+      "placeholder": "[BLANK_7]"
+    },
+    {
+      "id": 8,
+      "sentence_parts": [
+        "I like to build a ",
+        " every winter."
+      ],
+      "placeholder": "[BLANK_8]"
+    }
+  ]
+}
