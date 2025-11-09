@@ -2,12 +2,31 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
-    <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Poppins:wght@400;600&display=swap" rel="stylesheet">
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>raz-learning-ui</title>
+
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              emerald: {
+                light: '#A7F3D0',
+                DEFAULT: '#10B981',
+                dark: '#047857',
+              },
+            },
+          },
+        },
+      };
+    </script>
   </head>
-  <body>
+
+  <body class="bg-gradient-to-br from-pink-500 via-purple-500 to-indigo-500 min-h-screen flex items-center justify-center">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

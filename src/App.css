@@ -1,4 +1,4 @@
-/* 🪄 Center and style main app container */
+/*  Center and style main app container */
 #root {
   max-width: 1280px;
   margin: 0 auto;
@@ -9,7 +9,7 @@
   font-family: 'Poppins', sans-serif;
 }
 
-/* 🌱 Animated gradient background */
+/*  Animated gradient background for general app */
 body {
   margin: 0;
   padding: 0;
@@ -25,7 +25,7 @@ body {
   100% { background-position: 0% 50%; }
 }
 
-/* 🌟 Logo with soft glow and hover shine */
+/* Logo with soft glow and hover shine */
 .logo {
   height: 6em;
   padding: 1.5em;
@@ -48,7 +48,7 @@ body {
   }
 }
 
-/* 🎨 Feature cards or buttons (shared style) */
+/*  Feature cards or buttons (shared style) */
 .card {
   padding: 2em;
   border-radius: 20px;
@@ -62,7 +62,7 @@ body {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
 }
 
-/* ✨ Soft text and link styles */
+/*  Soft text and link styles */
 p, h1, h2, h3, h4 {
   color: #065F46;
   margin: 0.5em 0;
@@ -118,4 +118,13 @@ a:hover {
 @keyframes float {
   0%, 100% { transform: translateY(0px); }
   50% { transform: translateY(-20px); }
+}
+
+
+body.game-mode, #root.game-mode {
+  background: #111 !important; 
+  max-width: 100% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  animation: none !important; 
 }

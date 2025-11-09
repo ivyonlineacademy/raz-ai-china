@@ -1,0 +1,83 @@
+{
+  "point_id": 1,
+  "point_label": "Hermit Crabs: Core Vocab",
+  "book_id": 1,
+  "book_title": "Hermit Crabs",
+  "exercises": [
+    {
+      "exercise_id": 1,
+      "type": "cloze_sentence",
+      "domain": "vocab",
+      "payload": {
+        "type": "vocab",
+        "items": [
+          {
+            "id": 1,
+            "placeholder": "[BLANK_1]",
+            "sentence_parts": [
+              "A group of ants live in a ",
+              "."
+            ]
+          },
+          {
+            "id": 2,
+            "placeholder": "[BLANK_2]",
+            "sentence_parts": [
+              "Many animals ",
+              " as their bodies develop and grow."
+            ]
+          },
+          {
+            "id": 3,
+            "placeholder": "[BLANK_3]",
+            "sentence_parts": [
+              "A bat is a ",
+              " animal, which means it is active at night."
+            ]
+          },
+          {
+            "id": 4,
+            "placeholder": "[BLANK_4]",
+            "sentence_parts": [
+              "A wasp's body is covered by an ",
+              "."
+            ]
+          },
+          {
+            "id": 5,
+            "placeholder": "[BLANK_5]",
+            "sentence_parts": [
+              "You might expect to see sea anemones, barnacles, and snails in a ",
+              "."
+            ]
+          },
+          {
+            "id": 6,
+            "placeholder": "[BLANK_6]",
+            "sentence_parts": [
+              "A ",
+              " feeds on dead or rotting flesh."
+            ]
+          }
+        ],
+        "word_bank": [
+          "colony",
+          "exoskeleton",
+          "molt",
+          "nocturnal",
+          "scavenger",
+          "tidal",
+          "pool"
+        ]
+      },
+      "answers": {
+        "[BLANK_1]": "colony",
+        "[BLANK_2]": "molt",
+        "[BLANK_3]": "nocturnal",
+        "[BLANK_4]": "exoskeleton",
+        "[BLANK_5]": "tidal pool",
+        "[BLANK_6]": "scavenger"
+      }
+    }
+  ]
+}

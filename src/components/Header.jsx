@@ -1,6 +1,6 @@
 import React from "react";
 import { motion } from "framer-motion";
-import logo from "../assets/IvyReadLogo.webp"; 
+// import logo from "../assets/IvyReadLogo.webp"; 
 
 export default function Header() {
   return (
