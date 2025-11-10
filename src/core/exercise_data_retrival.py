@@ -88,7 +88,7 @@ def get_points_for_book(supabase_client: Client, book_title: str) -> List[Dict[s
 
 # --- FUNCTION 2 (Step 2: Get full exercise data) ---
 
-def get_full_learning_point_py(supabase_client: Client, point_id: int) -> Dict[str, Any]:
+def get_full_learning_point(supabase_client: Client, point_id: int) -> Dict[str, Any]:
     """
     Fetches all data for a learning point and formats it 
     into a simple, frontend-ready dictionary.

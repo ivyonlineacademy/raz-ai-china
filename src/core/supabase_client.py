@@ -1,8 +1,11 @@
 from dotenv import load_dotenv
 import os
+from pathlib import Path
 from supabase import create_client, Client
 
-load_dotenv("../.env")
+BASE_DIR = Path(__file__).resolve().parents[1]
+ENV_PATH = BASE_DIR / ".env"
+load_dotenv(ENV_PATH)
 
 SUPABASE_URL: str = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY: str = os.environ.get("SUPABASE_KEY_SECRET")
