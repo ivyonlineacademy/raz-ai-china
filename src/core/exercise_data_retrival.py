@@ -120,6 +120,30 @@ def get_full_learning_point(supabase_client: Client, point_id: int) -> Dict[str,
         print(f"Error fetching data from Supabase: {e}")
         return None
 
+def get_book_exercises(supabase_client: Client, book_title: str) -> List[Dict[str, Any]]:
+    """
+    For a given book title, fetch ALL learning points and expand each one
+    into the full game-ready structure.
+    """
+    # Get all points for this book
+    points = get_points_for_book(supabase_client, book_title)
+    if not points:
+      return []
+
+    results: List[Dict[str, Any]] = []
+
+    # Get the full exercise data for each point
+    for point in points:
+        point_id = point.get("id")
+        if not point_id:
+            continue
+
+        full_point = get_full_learning_point(supabase_client, point_id)
+        if full_point:
+            results.append(full_point)
+
+    return results
+
 # --- SCRIPT EXECUTION ---
 
 # if __name__ == '__main__':
