@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from "react";
-import data from "./ExampleBook1.json";
+// import data from "./ExampleBook1.json";
 
 export default function GameScene() {
-  const exercise = data.exercises[0];
-  const questions = exercise.payload.items;
-  const answers = exercise.answers;
+  // Get data from database
+  const [gameData, setGameData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [score, setScore] = useState(0);
@@ -21,6 +22,24 @@ export default function GameScene() {
   const sceneRef = useRef(null);
   const gameLoopRef = useRef(null);
   const successTriggeredRef = useRef(false);
+  
+  // fetch data from backend
+  useEffect(() => {
+    fetch("http://localhost:8000/api/v1/exercises/books?book_title=Hermit%20Crabs")
+      .then((res) => {
+        if (!res.ok) throw new Error("Network error");
+        return res.json();
+      })
+      .then((json) => {
+        setGameData(json);
+        setLoading(false);
+      })
+      .catch((err) => {
+        console.error(err);
+        setError("Failed to load game data");
+        setLoading(false);
+      });
+  }, []);
 
   useEffect(() => {
     document.body.classList.add("game-mode");
@@ -75,6 +94,28 @@ export default function GameScene() {
 
     return () => clearInterval(gameLoopRef.current);
   }, [gameState, isJumping]);
+  
+  // Wait for data to load
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center w-screen h-screen bg-sky-100">
+        <p className="text-xl text-blue-900">Loading game...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex items-center justify-center w-screen h-screen bg-red-100">
+        <p className="text-xl text-red-900">{error}</p>
+      </div>
+    );
+  }
+
+  // Get exercise/questions/answers from backend data
+  const exercise = gameData?.items[0].exercises[0] || null;
+  const questions = exercise?.payload?.items || [];
+  const answers = exercise?.answers || {};
 
   // Submit answer
   const handleSubmit = () => {
