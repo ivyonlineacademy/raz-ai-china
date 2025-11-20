@@ -5,7 +5,7 @@ import mimetypes
 from pathlib import Path
 from dotenv import load_dotenv
 from supabase import create_client, Client
-import google.generativeai as genai
+from google import genai
 
 # --- 1. SETUP: LOAD ENVIRONMENT AND CONFIGURE APIS ---
 
@@ -24,9 +24,7 @@ if not all([SUPABASE_URL, SUPABASE_KEY, GOOGLE_API_KEY]):
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 # Configure Gemini API
-genai.configure(api_key=GOOGLE_API_KEY)
-# Use a fast, multimodal model
-vision_model = genai.GenerativeModel('gemini-1.5-flash')
+
 
 # --- CONFIGURATION ---
 # !! IMPORTANT: Change this to your Supabase Storage bucket name
@@ -35,28 +33,38 @@ STORAGE_BUCKET_NAME = "book_pictures"
 WORD_INSERT_BATCH_SIZE = 500
 
 
+
+client = genai.Client(api_key=GOOGLE_API_KEY)
+modelName = "gemini-1.5-flash"
+
+
 def get_gemini_alt_text(image_path: Path) -> str:
     """
     Uploads an image to Gemini and gets an AI-generated description.
     """
     print(f"  > Generating alt text for {image_path.name}...")
+
     try:
         # Determine MIME type
         mime_type, _ = mimetypes.guess_type(image_path)
         if mime_type is None:
-            mime_type = 'application/octet-stream' # Default
-        
-        image_bytes = image_path.read_bytes()
-        image_part = {"mime_type": mime_type, "data": image_bytes}
-        
-        prompt = "Describe this image in one simple sentence for a B1-level English learner."
-        
-        response = vision_model.generate_content([prompt, image_part])
+            mime_type = "application/octet-stream"
+
+        # Upload file to GenAI
+        uploaded_file = client.files.upload(file=image_path)
+
+        PROMPT = "Describe this image in one simple sentence for a B1-level English learner."
+
+        # Generate description
+        response = client.models.generate_content(
+            model=modelName,
+            contents=[uploaded_file, PROMPT]
+        )
+
         return response.text.strip().replace("\n", " ")
-        
+
     except Exception as e:
         print(f"  > Error generating alt text: {e}")
-        return "An image related to the text." # Fallback description
 
 def main():
     # if len(sys.argv) < 3:
