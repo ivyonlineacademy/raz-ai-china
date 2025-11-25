@@ -35,7 +35,7 @@ WORD_INSERT_BATCH_SIZE = 500
 
 
 client = genai.Client(api_key=GOOGLE_API_KEY)
-modelName = "gemini-1.5-flash"
+modelName = "gemini-2.5-flash"
 
 
 def get_gemini_alt_text(image_path: Path) -> str:
