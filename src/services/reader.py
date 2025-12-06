@@ -1,52 +1,45 @@
 import os
 import hashlib
 import re
-import json
 import dashscope
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from supabase import create_client, Client
 from dashscope.audio.tts import SpeechSynthesizer
 
 # --- CONFIGURATION ---
-# 1. Supabase (Database & Storage)
 SUPABASE_URL = os.getenv("SUPABASE_URL") 
 SUPABASE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
-
-# 2. Aliyun / Alibaba Cloud (The China-Ready TTS)
-# You need a Dashscope API Key from Aliyun
 dashscope.api_key = os.getenv("ALIYUN_API_KEY") 
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 app = FastAPI()
 
 # --- DATA MODELS ---
+
 class AudioRequest(BaseModel):
     book_id: int
     page_number: int
-    # Optional: If you want to do just one paragraph, add 'paragraph_order' here
-    # For now, we assume we generate audio for the WHOLE PAGE.
 
-class WordTiming(BaseModel):
-    word_id: int    # The ID from your DB (Space)
-    start: float    # Start time in seconds (Time)
+class WordTimingResponse(BaseModel):
+    word_id: int    # The specific database ID for the frontend to highlight
+    start: float    # Start time in seconds
     end: float      # End time in seconds
 
 class AudioResponse(BaseModel):
     audio_url: str
-    timings: List[WordTiming]
+    timings: List[WordTimingResponse]
 
-# --- HELPER 1: THE ALIYUN CALL ---
-def call_aliyun_tts(text_content: str):
+# --- HELPER: ALIYUN TTS ---
+def generate_aliyun_audio(text_content: str):
     """
-    Calls Aliyun CosyVoice-v2.
-    Critical: We enable 'subtitle' to get the timestamps.
+    Calls Aliyun CosyVoice and returns audio + raw subtitles.
     """
-    model = "cosyvoice-v2" # or 'cosyvoice-v1-long' depending on your aliyun plan
-    voice = "long-xiaochun" # Standard nice voice
+    model = "cosyvoice-v1" 
+    voice = "long-xiaochun"
     
-    print(f"🎤 Calling Aliyun TTS for {len(text_content)} chars...")
+    print(f"🎤 Calling Aliyun TTS for: {text_content[:30]}...")
     
     result = SpeechSynthesizer.call(
         model=model,
@@ -54,82 +47,71 @@ def call_aliyun_tts(text_content: str):
         text=text_content,
         sample_rate=48000,
         format='mp3',
-        # THIS IS THE MAGIC FLAG. It asks for the time map.
-        enable_subtitle=True 
+        enable_subtitle=True # CRITICAL: Requests timestamps
     )
 
     if result.get_audio_data() is not None:
-        # Aliyun returns binary audio data + a response object with subtitles
         return {
             "audio_bytes": result.get_audio_data(),
-            "meta": result.get_response()
+            "subs": result.get_response()['output'].get('sentence', [])
         }
     else:
         raise HTTPException(status_code=500, detail=f"Aliyun Error: {result.message}")
 
-# --- HELPER 2: THE ZIPPER (Sync Logic) ---
-def zip_timings(db_words: List[Dict], aliyun_sentences: List[Dict]) -> List[WordTiming]:
+# --- HELPER: SYNC LOGIC (Result is Generic Indices) ---
+def sync_timings_to_indices(db_words_text: List[str], aliyun_sentences: List[Dict]) -> List[Dict]:
     """
-    Merges:
-    1. DB Words: [{"id": 101, "word_text": "The"}, ...]
-    2. Aliyun Subs: [{"text": "The", "begin_time": 0, "end_time": 200}, ...]
-    
-    Result: [{"word_id": 101, "start": 0.0, "end": 0.2}]
+    Matches audio subtitles to word INDICES (0, 1, 2), not IDs.
+    Returns: [{"index": 0, "start": 0.1, "end": 0.5}, ...]
     """
-    final_timings = []
+    generic_timings = []
     
-    # Flatten Aliyun structure if necessary (Aliyun returns sentences -> words)
-    # We create a simple stream of TTS words
+    # Flatten Aliyun subtitles into a single stream of words
     tts_stream = []
     for sentence in aliyun_sentences:
-        # Check if 'words' key exists (depends on Aliyun model version)
-        # CosyVoice sometimes returns 'subtitles' at sentence level. 
-        # Ideally we use a model that gives word granularity.
-        # Fallback: We might get sentence-level chunks.
+        # Some models return 'words', others just 'text' with time for the whole chunk
+        # This handles the 'words' array if present (CosyVoice often has it)
         if 'words' in sentence:
             tts_stream.extend(sentence['words'])
         else:
-            # Fallback for models without word granularity:
-            # We treat the sentence as a chunk.
+            # Fallback: treat whole sentence as one block (less precise)
             tts_stream.append({
                 "text": sentence['text'], 
                 "begin_time": sentence['begin_time'], 
                 "end_time": sentence['end_time']
             })
 
-    # The Matching Loop
+    # Simple sequential matching
     tts_idx = 0
     total_tts = len(tts_stream)
     
-    for db_word in db_words:
+    for i, word_text in enumerate(db_words_text):
         if tts_idx >= total_tts:
             break
             
-        clean_db = re.sub(r'[^\w]', '', db_word['word_text'].lower())
-        
-        # Look for match
+        clean_db_word = re.sub(r'[^\w]', '', word_text.lower())
+        if not clean_db_word: continue # Skip punctuation-only DB entries
+
+        # Look ahead in TTS stream for a match
         for j in range(tts_idx, total_tts):
             tts_item = tts_stream[j]
             clean_tts = re.sub(r'[^\w]', '', tts_item['text'].lower())
             
-            # Simple match or substring match
-            if clean_tts == clean_db or clean_db in clean_tts:
-                final_timings.append({
-                    "word_id": db_word['id'],
-                    # Aliyun uses Milliseconds. Convert to Seconds for Frontend.
-                    "start": tts_item['begin_time'] / 1000.0, 
+            if clean_db_word in clean_tts or clean_tts in clean_db_word:
+                generic_timings.append({
+                    "index": i,  # <--- MAGIC: Storing the Index (0, 1, 2...)
+                    "start": tts_item['begin_time'] / 1000.0,
                     "end": tts_item['end_time'] / 1000.0
                 })
-                tts_idx = j + 1 # Move cursor
+                tts_idx = j + 1
                 break
                 
-    return final_timings
+    return generic_timings
 
-# --- API ENDPOINT ---
+# --- MAIN ENDPOINT ---
 @app.post("/api/reader/generate", response_model=AudioResponse)
 def generate_audio(req: AudioRequest):
-    # 1. FETCH FROM DB (Space)
-    # Get all words for this page, ordered correctly
+    # 1. FETCH DB WORDS (Specific Page Data)
     words_resp = supabase.table('words')\
         .select('id, word_text')\
         .eq('book_id', req.book_id)\
@@ -139,62 +121,74 @@ def generate_audio(req: AudioRequest):
     
     db_words = words_resp.data
     if not db_words:
-        raise HTTPException(status_code=404, detail="Page not found or empty")
+        raise HTTPException(status_code=404, detail="Page empty")
 
-    # 2. CREATE FINGERPRINT (Cache Key)
-    # Combine all text into one string
-    full_text = " ".join([w['word_text'] for w in db_words])
+    # 2. GENERATE HASH (Content Fingerprint)
+    # We only hash the text. "Hello World" hashes same on Page 1 or Page 50.
+    text_list = [w['word_text'] for w in db_words]
+    full_text = " ".join(text_list)
     text_hash = hashlib.md5(full_text.encode('utf-8')).hexdigest()
     voice_id = "cosyvoice-v1-long-xiaochun"
 
-    # 3. CHECK CACHE (Scalability)
+    # 3. CACHE LOOKUP
     cached = supabase.table('audio_cache')\
         .select('*')\
         .eq('text_hash', text_hash)\
         .eq('voice_id', voice_id)\
         .execute()
-    
+
+    generic_timings = []
+    public_url = ""
+
     if cached.data:
-        print("✅ CACHE HIT: Serving existing audio.")
-        return {
-            "audio_url": cached.data[0]['audio_url'],
-            "timings": cached.data[0]['alignment_json']
-        }
+        print("✅ CACHE HIT")
+        public_url = cached.data[0]['audio_url']
+        # These timings are [{"index": 0, "start":...}, {"index": 1...}]
+        generic_timings = cached.data[0]['alignment_json']
+    else:
+        print("⚠️ CACHE MISS: Generating...")
+        
+        # A. Call AI
+        tts_result = generate_aliyun_audio(full_text)
+        
+        # B. Sync (Create Generic Timings)
+        generic_timings = sync_timings_to_indices(text_list, tts_result['subs'])
+        
+        # C. Upload Audio
+        filename = f"{text_hash}.mp3"
+        bucket = "audio-cache"
+        supabase.storage.from_(bucket).upload(
+            path=filename,
+            file=tts_result['audio_bytes'],
+            file_options={"content-type": "audio/mpeg"}
+        )
+        public_url = supabase.storage.from_(bucket).get_public_url(filename)
+        
+        # D. Save to Cache (Generic)
+        supabase.table('audio_cache').insert({
+            "text_hash": text_hash,
+            "voice_id": voice_id,
+            "audio_url": public_url,
+            "alignment_json": generic_timings # Saves generic indices
+        }).execute()
 
-    # 4. GENERATE (China-Ready)
-    print("⚠️ CACHE MISS: Generating new audio...")
-    tts_result = call_aliyun_tts(full_text)
+    # 4. RE-BINDING (The Fix)
+    # Combine Generic Timings (from Cache/AI) with Specific IDs (from DB)
+    final_response_timings = []
     
-    # Extract subtitles from Aliyun response
-    # The structure is usually result['meta']['output']['sentence']
-    aliyun_subs = tts_result['meta']['output'].get('sentence', [])
+    # Convert list to dict for fast lookup: { index: {start, end} }
+    timing_map = { t['index']: t for t in generic_timings }
 
-    # 5. ZIP (Sync)
-    synced_timings = zip_timings(db_words, aliyun_subs)
-
-    # 6. UPLOAD TO STORAGE
-    filename = f"{text_hash}.mp3"
-    bucket = "audio-cache"
-    
-    supabase.storage.from_(bucket).upload(
-        path=filename,
-        file=tts_result['audio_bytes'],
-        file_options={"content-type": "audio/mpeg"}
-    )
-    
-    public_url = supabase.storage.from_(bucket).get_public_url(filename)
-
-    # 7. SAVE TO CACHE
-    supabase.table('audio_cache').insert({
-        "text_hash": text_hash,
-        "voice_id": voice_id,
-        "audio_url": public_url,
-        "alignment_json": synced_timings
-    }).execute()
+    for i, db_word in enumerate(db_words):
+        if i in timing_map:
+            t = timing_map[i]
+            final_response_timings.append({
+                "word_id": db_word['id'], # <--- Injecting the REAL ID here
+                "start": t['start'],
+                "end": t['end']
+            })
 
     return {
         "audio_url": public_url,
-        "timings": synced_timings
+        "timings": final_response_timings
     }
-
-# Run with: uvicorn reader:app --reload
