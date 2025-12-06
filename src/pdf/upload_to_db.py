@@ -92,19 +92,19 @@ def main():
 
         if existing_books.data:
             new_book_id = existing_books.data[0]['id']
-            print(f"  > Book already exists with ID: {new_book_id}. Skipping creation.")
+            print(f"  > Book already exists with ID: {new_book_id}. Overriding existing entry.")
         else:
-            # --- 3. CREATE 'BOOK' ENTRY ---
             print(f"  > No existing book found. Creating new entry in 'books' table...")
-            book_data, _ = supabase.table('books').insert({
-                'title': book_title,
-                'raz_level': raz_level
-            }).execute()
 
-            new_book_id = book_data[1][0]['id']
-            print(f"  > Success! New Book ID: {new_book_id}")
+        # Use upsert to override duplicates
+        book_data, _ = supabase.table('books').upsert({
+            'title': book_title,
+            'raz_level': raz_level
+        }).execute()
 
-        
+        new_book_id = book_data[1][0]['id']
+        print(f"  > Success! Book ID: {new_book_id}")
+
         # --- 3. UPLOAD IMAGES ---
         print(f"\nStep 2/4: Processing and uploading images...")
         with open(images_json_path, 'r') as f:
@@ -145,14 +145,14 @@ def main():
         print(f"  > Processed {len(image_rows_for_db)} images.")
 
 
-        # --- 4. BATCH INSERT IMAGES ---
+        # --- 4. BATCH UPSERT IMAGES ---
         print(f"\nStep 3/4: Inserting image metadata into 'images' table...")
         if image_rows_for_db:
-            supabase.table('images').insert(image_rows_for_db).execute()
+            supabase.table('images').upsert(image_rows_for_db).execute()
         print(f"  > Success! Inserted {len(image_rows_for_db)} image rows.")
 
 
-        # --- 5. BATCH INSERT WORDS ---
+        # --- 5. BATCH UPSERT WORDS ---
         print(f"\nStep 4/4: Preparing and inserting 'words' data (this may take a while)...")
         with open(words_json_path, 'r') as f:
             words_to_process = json.load(f)
@@ -179,7 +179,7 @@ def main():
         for i in range(0, total_words, WORD_INSERT_BATCH_SIZE):
             batch = word_rows_for_db[i : i + WORD_INSERT_BATCH_SIZE]
             print(f"  > Inserting word batch {i // WORD_INSERT_BATCH_SIZE + 1}...")
-            supabase.table('words').insert(batch).execute()
+            supabase.table('words').upsert(batch).execute()
             
         print(f"\n--- ALL DONE! ---")
         print(f"Successfully uploaded '{book_title}' (Book ID: {new_book_id})")

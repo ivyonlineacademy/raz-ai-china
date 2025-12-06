@@ -2,7 +2,7 @@ from dotenv import load_dotenv
 import os
 from supabase import create_client, Client
 
-load_dotenv("../.env")
+load_dotenv("/Users/ahmedismail/Desktop/raz_ai/src/.env")
 
 SUPABASE_URL: str = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY: str = os.environ.get("SUPABASE_KEY_SECRET")
