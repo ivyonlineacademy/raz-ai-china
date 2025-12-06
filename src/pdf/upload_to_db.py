@@ -86,15 +86,23 @@ def main():
         sys.exit(1)
 
     try:
-        # --- 2. CREATE 'BOOK' ENTRY ---
-        print(f"Step 1/4: Creating entry in 'books' table for '{book_title}'...")
-        book_data, _ = supabase.table('books').insert({
-            'title': book_title,
-            'raz_level': raz_level
-        }).execute()
-        
-        new_book_id = book_data[1][0]['id']
-        print(f"  > Success! New Book ID: {new_book_id}")
+        # --- 2. CHECK FOR DUPLICATE BOOK ---
+        print(f"Step 1/4: Checking for existing book with title '{book_title}'...")
+        existing_books = supabase.table('books').select("id").eq("title", book_title).execute()
+
+        if existing_books.data:
+            new_book_id = existing_books.data[0]['id']
+            print(f"  > Book already exists with ID: {new_book_id}. Skipping creation.")
+        else:
+            # --- 3. CREATE 'BOOK' ENTRY ---
+            print(f"  > No existing book found. Creating new entry in 'books' table...")
+            book_data, _ = supabase.table('books').insert({
+                'title': book_title,
+                'raz_level': raz_level
+            }).execute()
+
+            new_book_id = book_data[1][0]['id']
+            print(f"  > Success! New Book ID: {new_book_id}")
 
         
         # --- 3. UPLOAD IMAGES ---
