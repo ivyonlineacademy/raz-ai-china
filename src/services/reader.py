@@ -7,11 +7,14 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from supabase import create_client, Client
 from dashscope.audio.tts import SpeechSynthesizer
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv("/.env")
 
 # --- CONFIGURATION ---
-SUPABASE_URL = os.getenv("SUPABASE_URL") 
-SUPABASE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
-dashscope.api_key = os.getenv("ALIYUN_API_KEY") 
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY_SECRET")
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 app = FastAPI()
@@ -32,31 +35,63 @@ class AudioResponse(BaseModel):
     timings: List[WordTimingResponse]
 
 # --- HELPER: ALIYUN TTS ---
+# --- HELPER: ALIYUN TTS (SMART MODEL + CLEANER) ---
+# --- HELPER: ALIYUN TTS (SMART MODEL + AUTO-FALLBACK) ---
+# --- HELPER: ALIYUN TTS (ROBUST & HUMAN-SOUNDING) ---
 def generate_aliyun_audio(text_content: str):
-    """
-    Calls Aliyun CosyVoice and returns audio + raw subtitles.
-    """
-    model = "cosyvoice-v1" 
-    voice = "long-xiaochun"
+    import dashscope
+    from dashscope.audio.tts import SpeechSynthesizer
+    import re
     
-    print(f"🎤 Calling Aliyun TTS for: {text_content[:30]}...")
+    # 1. CLEAN TEXT
+    text_content = re.sub(r'\b\d+\b', '', text_content) 
+    text_content = re.sub(r'http\S+|www\.\S+', '', text_content)
+    text_content = re.sub(r'[©•–]', '', text_content)
+    text_content = re.sub(r'\s+', ' ', text_content).strip()
     
-    result = SpeechSynthesizer.call(
-        model=model,
-        voice=voice,
-        text=text_content,
-        sample_rate=48000,
-        format='mp3',
-        enable_subtitle=True # CRITICAL: Requests timestamps
-    )
+    if not text_content:
+        text_content = " " 
+        
+    print(f"🎤 Generating with Model: sambert-betty-v1")
+    print(f"🧹 Cleaned Text: {text_content}")
 
-    if result.get_audio_data() is not None:
-        return {
-            "audio_bytes": result.get_audio_data(),
-            "subs": result.get_response()['output'].get('sentence', [])
-        }
-    else:
-        raise HTTPException(status_code=500, detail=f"Aliyun Error: {result.message}")
+    # 2. CONFIG
+    dashscope.api_key = "sk-41b37b25c07a424eaefdaab6a541839e" 
+    model = "sambert-betty-v1"
+    voice = "betty" 
+    
+    try:
+        result = SpeechSynthesizer.call(
+            model=model,
+            voice=voice,
+            text=text_content,
+            sample_rate=48000,
+            format='mp3',
+            enable_subtitle=True 
+        )
+        
+        if result.get_audio_data() is not None:
+            print("✅ SUCCESS")
+            
+            # --- THE FIX IS HERE ---
+            # We safely grab the response. If 'output' is None, we default to empty dict {}
+            resp_json = result.get_response() or {}
+            output = resp_json.get('output') or {} 
+            subs = output.get('sentence', [])
+            
+            return {
+                "audio_bytes": result.get_audio_data(),
+                "subs": subs
+            }
+        else:
+            resp = result.get_response()
+            print(f"❌ ERROR: {resp}")
+            raise HTTPException(status_code=500, detail=f"Aliyun Error: {resp.get('message')}")
+
+    except Exception as e:
+        print(f"💥 CRASH: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+    
 
 # --- HELPER: SYNC LOGIC (Result is Generic Indices) ---
 def sync_timings_to_indices(db_words_text: List[str], aliyun_sentences: List[Dict]) -> List[Dict]:
