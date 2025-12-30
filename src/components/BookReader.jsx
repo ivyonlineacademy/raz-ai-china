@@ -1,38 +1,77 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import "./BookReader.css";
 
-function BookReader({ bookId, useApi = false }) {
+const API_BASE = "http://localhost:8000/api/v1";
+
+function normalizeTimings(timings) {
+  if (!Array.isArray(timings)) return [];
+  return [...timings]
+    .filter((t) => typeof t.word_index === "number")
+    .sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
+}
+
+function BookReader({ bookId, useApi = true }) {
   const [book, setBook] = useState(null);
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState(null);
+
+  const audioRef = useRef(null);
+  const rafRef = useRef(null);
 
   const getBookUrl = () => {
     if (useApi) {
-      // TODO: backend endpoint to be implemented
-      return `/api/books/${encodeURIComponent(bookId)}/reading`;
+      return `${API_BASE}/books/${encodeURIComponent(bookId)}/reading`;
     }
-    // static JSON for testing from public/
-    return `/book_data/${bookId}_assets/${bookId}-reading.json`;
   };
 
-  // Load book data when bookId/useApi changes
+  const highlightWord = (index) => {
+    const boxes = document.querySelectorAll(".word-box");
+    boxes.forEach((box, i) => {
+      if (index !== null && i === index) box.classList.add("highlight");
+      else box.classList.remove("highlight");
+    });
+  };
+
+  const clearHighlights = () => highlightWord(null);
+
+  const stopAudio = () => {
+    setIsPlaying(false);
+    clearHighlights();
+
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
+    const a = audioRef.current;
+    if (!a) return;
+
+    a.onended = null;
+    a.onerror = null;
+
+    try {
+      a.pause();
+      a.currentTime = 0;
+      a.removeAttribute("src");
+      a.load();
+    } catch {}
+  };
+
   useEffect(() => {
     async function loadBook() {
       try {
         setError(null);
         setBook(null);
         setCurrentPageIndex(0);
+        stopAudio();
 
         const url = getBookUrl();
         const res = await fetch(url);
-        if (!res.ok) {
-          throw new Error(`Failed to load book data from ${url}`);
-        }
+        if (!res.ok) throw new Error(`Failed to load book data from ${url}`);
         const data = await res.json();
         setBook(data);
       } catch (e) {
-        console.error(e);
         setError(e.message || "Failed to load book");
       }
     }
@@ -40,177 +79,322 @@ function BookReader({ bookId, useApi = false }) {
     loadBook();
   }, [bookId, useApi]);
 
-  const clearHighlights = () => highlightWord(null);
-
-  const highlightWord = (index) => {
-    const boxes = document.querySelectorAll(".word-box");
-    boxes.forEach((box, i) => {
-      if (index !== null && i === index) {
-        box.classList.add("highlight");
-      } else {
-        box.classList.remove("highlight");
-      }
-    });
-  };
-
-  const stopReading = () => {
-    setSpeaking(false);
-    setIsPlaying(false);
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-    clearHighlights();
-  };
-
-  const startReadingPage = () => {
-    if (!("speechSynthesis" in window)) {
-      alert("Text-to-speech not supported in this browser.");
-      return;
-    }
-    if (!book) return;
-
-    const page = book.pages[currentPageIndex];
-    const words = page.words || [];
-
-    if (words.length === 0) {
-      const u = new SpeechSynthesisUtterance(page.text);
-      u.lang = "en-US";
-      window.speechSynthesis.speak(u);
-      return;
-    }
-
-    stopReading();
-    setSpeaking(true);
-    setIsPlaying(true);
-
-    let idx = 0;
-
-    const speakNext = () => {
-      // we can't rely on `speaking` here because the updates are async,
-      // so we just let it run whole page and stopReading() will cancel speechSynthesis
-      if (idx >= words.length) {
-        stopReading();
-        return;
-      }
-
-      const w = words[idx];
-      highlightWord(idx);
-
-      const utterance = new SpeechSynthesisUtterance(w.text);
-      utterance.lang = "en-US";
-
-      utterance.onend = () => {
-        idx++;
-        speakNext();
-      };
-
-      utterance.onerror = () => {
-        idx++;
-        speakNext();
-      };
-
-      window.speechSynthesis.speak(utterance);
-    };
-
-    speakNext();
-  };
-
-  const handleToggleRead = () => {
-    if (isPlaying) {
-      stopReading();
-    } else {
-      startReadingPage();
-    }
-  };
+  const page = book?.pages?.[currentPageIndex] || null;
 
   const goToPage = (newIndex) => {
-    stopReading();
+    stopAudio();
     setCurrentPageIndex(newIndex);
   };
 
-  if (error) {
-    return <div style={{ padding: 16, color: "red" }}>{error}</div>;
-  }
+  const canGoPrev = book ? currentPageIndex > 0 : false;
+  const canGoNext = book ? currentPageIndex < book.pages.length - 1 : false;
 
-  if (!book) {
+  const requestAliyunAudio = async (book_id, page_number) => {
+    const res = await fetch(`${API_BASE}/book_reader/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ book_id, page_number }),
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => "");
+      throw new Error(`TTS failed (${res.status}). ${txt}`);
+    }
+    return res.json();
+  };
+
+  const startReadingPage = async () => {
+    if (!book || !page) return;
+
+    try {
+      stopAudio();
+      setError(null);
+
+      const pageNumber = page.pageNumber;
+      const tts = await requestAliyunAudio(bookId, pageNumber);
+      const audioUrl = tts.audio_url;
+      const timings = normalizeTimings(tts.timings);
+
+      if (!audioUrl) throw new Error("No audio_url returned from TTS");
+
+      const audio = audioRef.current;
+      if (!audio) throw new Error("Audio element not available");
+
+      audio.onended = () => stopAudio();
+      audio.onerror = () => {
+        const mediaErr = audio.error;
+        if (!audio.src) return;
+
+        stopAudio();
+        const code = mediaErr?.code;
+        const msg =
+          code === 1 ? "Audio aborted." :
+          code === 2 ? "Network error loading audio." :
+          code === 3 ? "Audio decode error." :
+          code === 4 ? "Audio source not supported." :
+          "Audio playback error.";
+        setError(msg);
+      };
+
+      audio.crossOrigin = "anonymous";
+      audio.src = audioUrl;
+      audio.load();
+
+      await new Promise((resolve, reject) => {
+        const ok = () => resolve();
+        const bad = () => reject(new Error("Audio failed to load."));
+        audio.addEventListener("canplay", ok, { once: true });
+        audio.addEventListener("error", bad, { once: true });
+      });
+
+      await audio.play();
+      setIsPlaying(true);
+
+      const loop = () => {
+        const t = audio.currentTime || 0;
+        let activeIndex = null;
+
+        for (let i = 0; i < timings.length; i++) {
+          const it = timings[i];
+          if (typeof it.start !== "number" || typeof it.end !== "number") continue;
+          if (t >= it.start && t <= it.end) {
+            activeIndex = it.word_index;
+            break;
+          }
+          if (t < it.start) break;
+        }
+
+        if (activeIndex !== null) highlightWord(activeIndex);
+        else clearHighlights();
+
+        if (!audio.paused && !audio.ended) {
+          rafRef.current = requestAnimationFrame(loop);
+        }
+      };
+
+      rafRef.current = requestAnimationFrame(loop);
+    } catch (e) {
+      stopAudio();
+      setError(e.message || "Failed to start TTS");
+    }
+  };
+
+  const handleToggleRead = () => {
+    if (isPlaying) stopAudio();
+    else startReadingPage();
+  };
+
+  useEffect(() => {
+    return () => stopAudio();
+  }, []);
+
+  if (error) {
     return (
-      <div style={{ padding: 16 }}>
-        Loading book <strong>{bookId}</strong>…
+      <div style={{ 
+        padding: 24, 
+        background: "rgba(255,255,255,0.95)",
+        borderRadius: 16,
+        color: "#d32f2f",
+        textAlign: "center",
+        boxShadow: "0 8px 32px rgba(0,0,0,0.1)"
+      }}>
+        ⚠️ {error}
       </div>
     );
   }
 
-  const page = book.pages[currentPageIndex];
-  const totalPages = book.pages.length;
-  const canGoPrev = currentPageIndex > 0;
-  const canGoNext = currentPageIndex < totalPages - 1;
+  if (!book) {
+    return (
+      <div style={{ 
+        padding: 40,
+        background: "rgba(255,255,255,0.95)",
+        borderRadius: 16,
+        textAlign: "center",
+        boxShadow: "0 8px 32px rgba(0,0,0,0.1)"
+      }}>
+        Loading book...
+      </div>
+    );
+  }
+
+  if (!page) {
+    return (
+      <div style={{ 
+        padding: 40,
+        background: "rgba(255,255,255,0.95)",
+        borderRadius: 16,
+        textAlign: "center",
+        boxShadow: "0 8px 32px rgba(0,0,0,0.1)"
+      }}>
+        No pages found.
+      </div>
+    );
+  }
 
   return (
-    <div
-      style={{
-        maxWidth: 480,
-        margin: "0 auto",
-        display: "flex",
-        flexDirection: "column",
-        gap: 16,
-      }}
-    >
-      <div>
-        <h2 style={{ marginBottom: 4 }}>{book.title}</h2>
-        <div style={{ color: "#555", fontSize: 14 }}>
-          Book ID: <code>{book.book_id}</code>
-        </div>
-      </div>
-
-      {/* Controls */}
-      <div
+    <div style={{ 
+      display: "flex", 
+      alignItems: "center",
+      gap: 20
+    }}>
+      {/* Left Arrow */}
+      <button
+        onClick={() => canGoPrev && goToPage(currentPageIndex - 1)}
+        disabled={!canGoPrev}
         style={{
+          width: 56,
+          height: 56,
+          borderRadius: "50%",
+          border: "none",
+          background: canGoPrev ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.4)",
+          color: canGoPrev ? "#667eea" : "#999",
+          fontSize: 24,
+          cursor: canGoPrev ? "pointer" : "not-allowed",
+          boxShadow: canGoPrev ? "0 4px 12px rgba(0,0,0,0.15)" : "none",
+          transition: "all 0.2s",
           display: "flex",
-          gap: 8,
           alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0
+        }}
+        onMouseOver={(e) => {
+          if (canGoPrev) {
+            e.currentTarget.style.transform = "scale(1.1)";
+            e.currentTarget.style.boxShadow = "0 6px 20px rgba(0,0,0,0.2)";
+          }
+        }}
+        onMouseOut={(e) => {
+          e.currentTarget.style.transform = "scale(1)";
+          e.currentTarget.style.boxShadow = canGoPrev ? "0 4px 12px rgba(0,0,0,0.15)" : "none";
         }}
       >
-        <button
-          onClick={() => canGoPrev && goToPage(currentPageIndex - 1)}
-          disabled={!canGoPrev}
-        >
-          ◀ Prev
-        </button>
-        <span style={{ minWidth: 120, textAlign: "center" }}>
-          Page {page.pageNumber} / {totalPages}
-        </span>
-        <button
-          onClick={() => canGoNext && goToPage(currentPageIndex + 1)}
-          disabled={!canGoNext}
-        >
-          Next ▶
-        </button>
-        <button onClick={handleToggleRead}>
-          {isPlaying ? "Stop" : "Read Page"}
-        </button>
-      </div>
+        ◀
+      </button>
 
-      {/* Page container */}
-      <PageWithOverlay page={page} />
+      {/* Book Content */}
+      <div style={{
+        background: "rgba(255,255,255,0.95)",
+        borderRadius: 16,
+        padding: 24,
+        boxShadow: "0 8px 32px rgba(0,0,0,0.1)",
+        display: "flex",
+        flexDirection: "column",
+        gap: 20,
+        maxWidth: 500,
+      }}>
+        {/* Page Info & Controls */}
+        <div style={{ 
+          display: "flex", 
+          justifyContent: "space-between",
+          alignItems: "center",
+          paddingBottom: 16,
+          borderBottom: "2px solid #f0f0f0"
+        }}>
+          <div style={{ 
+            fontSize: 16,
+            fontWeight: 600,
+            color: "#555"
+          }}>
+            Page {page.pageNumber} of {book.pages.length}
+          </div>
 
-      {/* TODO: implement teaching AI? This is just placeholder for now (could cause some problems so feel free to delte)*/}
-      <div style={{ marginTop: 8 }}>
-        <h3 style={{ fontSize: 16, marginBottom: 4 }}>Word Helper</h3>
-        <div
-          id="tutor-content"
-          style={{
-            fontSize: 14,
-            background: "#fff",
-            border: "1px solid #ccc",
-            borderRadius: 8,
-            padding: 8,
-            minHeight: 80,
-          }}
-        >
-          Click a word to learn more about it. (Connect /api/tutor/explain-word
-          here.)
+          <button 
+            onClick={handleToggleRead}
+            style={{
+              padding: "12px 28px",
+              borderRadius: 24,
+              border: "none",
+              background: isPlaying 
+                ? "linear-gradient(135deg, #f093fb 0%, #f5576c 100%)"
+                : "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+              color: "#fff",
+              fontSize: 15,
+              fontWeight: 600,
+              cursor: "pointer",
+              boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
+              transition: "all 0.2s"
+            }}
+            onMouseOver={(e) => {
+              e.currentTarget.style.transform = "translateY(-2px)";
+              e.currentTarget.style.boxShadow = "0 6px 20px rgba(0,0,0,0.2)";
+            }}
+            onMouseOut={(e) => {
+              e.currentTarget.style.transform = "translateY(0)";
+              e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.15)";
+            }}
+          >
+            {isPlaying ? "⏸ Stop" : "▶ Read Page"}
+          </button>
+        </div>
+
+        {/* Audio element */}
+        <audio ref={audioRef} preload="auto" />
+
+        {/* Page Display */}
+        <PageWithOverlay page={page} />
+
+        {/* Word Helper */}
+        <div>
+          <h3 style={{ 
+            fontSize: 15,
+            fontWeight: 600,
+            marginBottom: 8,
+            color: "#555",
+            textTransform: "uppercase",
+            letterSpacing: "0.5px"
+          }}>
+            📖 Word Helper
+          </h3>
+          <div
+            id="tutor-content"
+            style={{
+              fontSize: 14,
+              background: "#f8f9fa",
+              border: "2px solid #e0e0e0",
+              borderRadius: 8,
+              padding: 16,
+              minHeight: 60,
+              color: "#666",
+              lineHeight: 1.6
+            }}
+          >
+            Click a word to learn more about it.
+          </div>
         </div>
       </div>
+
+      {/* Right Arrow */}
+      <button
+        onClick={() => canGoNext && goToPage(currentPageIndex + 1)}
+        disabled={!canGoNext}
+        style={{
+          width: 56,
+          height: 56,
+          borderRadius: "50%",
+          border: "none",
+          background: canGoNext ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.4)",
+          color: canGoNext ? "#667eea" : "#999",
+          fontSize: 24,
+          cursor: canGoNext ? "pointer" : "not-allowed",
+          boxShadow: canGoNext ? "0 4px 12px rgba(0,0,0,0.15)" : "none",
+          transition: "all 0.2s",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0
+        }}
+        onMouseOver={(e) => {
+          if (canGoNext) {
+            e.currentTarget.style.transform = "scale(1.1)";
+            e.currentTarget.style.boxShadow = "0 6px 20px rgba(0,0,0,0.2)";
+          }
+        }}
+        onMouseOut={(e) => {
+          e.currentTarget.style.transform = "scale(1)";
+          e.currentTarget.style.boxShadow = canGoNext ? "0 4px 12px rgba(0,0,0,0.15)" : "none";
+        }}
+      >
+        ▶
+      </button>
     </div>
   );
 }
@@ -228,11 +412,9 @@ function PageWithOverlay({ page }) {
     setAspectRatio(ratio || 1.4);
   };
 
-  const padFactor = 0.2;
-  const containerWidth = 400;
-  const containerHeight = aspectRatio
-    ? containerWidth * aspectRatio
-    : containerWidth * 1.4;
+  const padFactor = 0.05;
+  const containerWidth = 450;
+  const containerHeight = aspectRatio ? containerWidth * aspectRatio : containerWidth * 1.4;
 
   return (
     <div
@@ -240,11 +422,12 @@ function PageWithOverlay({ page }) {
         position: "relative",
         width: containerWidth,
         height: containerHeight,
-        border: "1px solid #ccc",
-        borderRadius: 8,
+        border: "2px solid #e0e0e0",
+        borderRadius: 12,
         overflow: "hidden",
         background: "#fff",
         margin: "0 auto",
+        boxShadow: "0 4px 12px rgba(0,0,0,0.08)"
       }}
     >
       <img
@@ -259,12 +442,7 @@ function PageWithOverlay({ page }) {
         }}
       />
 
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-        }}
-      >
+      <div style={{ position: "absolute", inset: 0 }}>
         {page.words?.map((word, idx) => {
           const width = word.widthPercent;
           const height = word.heightPercent;
@@ -291,9 +469,7 @@ function PageWithOverlay({ page }) {
               onClick={(e) => {
                 const wordText = word.text;
                 const tutor = document.getElementById("tutor-content");
-                if (tutor) {
-                  tutor.textContent = `Selected "${wordText}". (Connect tutor api here for word explanations, examples, etc.)`;
-                }
+                if (tutor) tutor.textContent = `Selected "${wordText}".`;
                 e.stopPropagation();
               }}
             />

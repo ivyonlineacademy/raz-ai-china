@@ -1,0 +1,10 @@
+.word-box {
+  transition: transform 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.word-box.highlight {
+  transform: scale(0.94);
+  background-color: rgba(255, 235, 59, 0.25);
+  box-shadow: 0 0 6px rgba(255, 235, 59, 0.6);
+  border-radius: 4px;
+}

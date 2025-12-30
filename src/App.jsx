@@ -5,7 +5,7 @@ import Footer from './components/Footer';
 import Features from './components/Feautres';
 import Header from './components/Header';
 import GameScene from './Boulder_Game/GameScene';
-import BookReader from './components/BookReader';
+import BookReaderPage from './components/BookReaderPage';
 
 // Home page: /
 function HomePage() {
@@ -42,31 +42,6 @@ function GamePage() {
   );
 }
 
-// Reader page: /books/:bookId
-function BookReaderPage() {
-  const { bookId } = useParams();
-
-  return (
-    <div
-      style={{
-        background: 'linear-gradient(180deg, #D1FAE5 0%, #A7F3D0 100%)',
-        minHeight: '100vh',
-      }}
-    >
-      <NavBar />
-      <div style={{ padding: '24px 16px' }}>
-        {bookId ? (
-          <BookReader bookId={bookId} useApi={false} />
-          // TODO: useApi={true} once /api/books/:bookId/reading exists and is connected to supa
-        ) : (
-          <div>No book selected.</div>
-        )}
-      </div>
-      <Footer />
-    </div>
-  );
-}
-
 function App() {
   return (
     <Routes>
@@ -77,7 +52,7 @@ function App() {
       <Route path="/game" element={<GamePage />} />
 
       {/* Reader route */}
-      <Route path="/books/:bookId" element={<BookReaderPage />} />
+      <Route path="/books" element={<BookReaderPage />} />
     </Routes>
   );
 }
