@@ -1,0 +1,248 @@
+/* src/games/Pronunciation_Game/PronunciationGame.css */
+
+.pronunciation-game-root {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 100%;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.pronunciation-game-card {
+  background: white;
+  border-radius: 24px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.12);
+  padding: 32px 28px;
+  width: min(96vw, 960px);
+  height: min(86vh, 720px);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Progress + prompt */
+.pg-progress {
+  text-align: center;
+  font-size: 14px;
+  color: #6b7280;
+  margin: 0;
+}
+
+.pg-title {
+  text-align: center;
+  font-size: 18px;
+  margin: 4px 0 0 0;
+  color: #047857;
+}
+
+/* word pill */
+.pg-word {
+  text-align: center;
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #111827;
+  margin-top: 4px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: rgba(191, 219, 254, 0.5);
+}
+
+/* buttons & feedback */
+.pg-mic-button {
+  display: block;
+  margin: 16px auto 0 auto;
+  padding: 12px 24px;
+  border-radius: 999px;
+  border: none;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  background: #22c55e;
+  color: white;
+  box-shadow: 0 6px 15px rgba(34, 197, 94, 0.4);
+  transition: transform 0.1s ease, box-shadow 0.1s ease, opacity 0.1s ease;
+}
+
+.pg-mic-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.pg-mic-button:not(:disabled):active {
+  transform: translateY(1px);
+  box-shadow: 0 3px 8px rgba(34, 197, 94, 0.4);
+}
+
+.pg-feedback,
+.pg-status,
+.pg-error {
+  text-align: center;
+  margin: 4px 0;
+  font-size: 14px;
+}
+
+.pg-success {
+  color: #16a34a;
+}
+
+.pg-fail {
+  color: #dc2626;
+}
+
+.pg-error {
+  color: #b91c1c;
+}
+
+/* end screen */
+.pg-end-screen {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pg-end-screen button {
+  align-self: center;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: none;
+  background: #22c55e;
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* scene layout */
+.pg-scene {
+  position: relative;
+  border-radius: 16px;
+  /* sky → sky → grass → darker ground */
+  /* background art would go here */
+  background: linear-gradient(
+    180deg,
+    #bfdbfe 0%,
+    #bfdbfe 55%,
+    #bbf7d0 55%,
+    #22c55e 100%
+  );
+  margin-top: 16px;
+  height: 220px;
+  overflow: hidden;
+}
+
+/* ground strip at the bottom - also could be a single background art layer */
+.pg-ground {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 48px;
+  background: linear-gradient(180deg, #16a34a, #166534);
+}
+
+/* entities sitting on ground line */
+.pg-player,
+.pg-obstacle,
+.pg-finish {
+  position: absolute;
+  bottom: 48px; /* same as ground height */
+}
+
+/* Player on the left */
+.pg-player {
+  left: 16px;
+  display: flex;
+  align-items: flex-end;
+  will-change: transform;
+  z-index: 2; /* on top of rock */
+}
+
+/* Rock in the middle */
+.pg-obstacle {
+  left: 45%;
+  font-size: 32px;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+  z-index: 1;
+}
+
+/* Finish on the right */
+.pg-finish {
+  right: 16px;
+  font-size: 28px;
+  z-index: 1;
+}
+
+/* Lives bar under the scene */
+.pg-lives-bottom {
+  margin-top: 8px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* lives icon - can be altered with better art */
+.pg-life {
+  font-size: 26px;
+  opacity: 0.3;
+  filter: grayscale(1);
+}
+
+.pg-life.full {
+  opacity: 1;
+  filter: none;
+}
+
+/* === Dino sprite === */
+.pg-player-sprite {
+  width: 24px;
+  height: 24px;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  transform-origin: bottom left;
+}
+
+/* Idle: gentle bob */
+@keyframes dino-idle-bob {
+  0%,
+  100% {
+    transform: translateY(0) scale(3.5);
+  }
+  50% {
+    transform: translateY(-3px) scale(3.5);
+  }
+}
+
+/* .pg-player-sprite.idle {
+  background-position: 0 0;
+  animation: dino-idle-bob 1.2s ease-in-out infinite;
+} */
+
+.pg-player-sprite.idle {
+  background-position: 0 0;
+  transform: scale(3.5);
+  /* no animation for idle */
+}
+
+/* Run animation across a 576px-wide strip (24 frames * 24px) */
+@keyframes dino-run {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: -576px 0;
+  }
+}
+
+/* .pg-player-sprite.run {
+  transform: scale(3.5);
+  animation: dino-run 0.8s steps(24) infinite;
+} */
+
+.pg-player-sprite.run {
+  background-position: 0 0;  /* first frame */
+  transform: scale(3.5);
+  /* no animation for now because the art is trash apparently */
+}
