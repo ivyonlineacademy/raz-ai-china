@@ -1,11 +1,15 @@
-import { Routes, Route, useParams } from 'react-router-dom';
+// src/App.jsx
+import React from 'react';
+import { Routes, Route } from 'react-router-dom';
 // import './App.css';
+
 import NavBar from './components/NavBar';
 import Footer from './components/Footer';
 import Features from './components/Feautres';
 import Header from './components/Header';
 import GameScene from './Boulder_Game/GameScene';
 import BookReaderPage from './components/BookReaderPage';
+import PronunciationGamePage from './pages/PronunciationGamePage';
 
 // Home page: /
 function HomePage() {
@@ -48,11 +52,14 @@ function App() {
       {/* Landing page */}
       <Route path="/" element={<HomePage />} />
 
-      {/* Game route */}
+      {/* Boulder Game route */}
       <Route path="/game" element={<GamePage />} />
 
       {/* Reader route */}
       <Route path="/books" element={<BookReaderPage />} />
+
+      {/* Pronunciation Game route*/}
+      <Route path="/pronunciation-game" element={<PronunciationGamePage />} />
     </Routes>
   );
 }
