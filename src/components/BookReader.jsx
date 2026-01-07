@@ -15,9 +15,14 @@ function BookReader({ bookId, useApi = true }) {
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [error, setError] = useState(null);
+  const [wordDefinition, setWordDefinition] = useState(null);
+  const [loadingDefinition, setLoadingDefinition] = useState(false);
+  const [isPlayingDefinition, setIsPlayingDefinition] = useState(false);
 
   const audioRef = useRef(null);
   const rafRef = useRef(null);
+  const definitionAudioRef = useRef(null);
+  const definitionRafRef = useRef(null);
 
   const getBookUrl = () => {
     if (useApi) {
@@ -58,6 +63,32 @@ function BookReader({ bookId, useApi = true }) {
     } catch {}
   };
 
+  const stopDefinitionAudio = () => {
+    setIsPlayingDefinition(false);
+
+    if (definitionRafRef.current) {
+      cancelAnimationFrame(definitionRafRef.current);
+      definitionRafRef.current = null;
+    }
+
+    // Clear all highlights in definition
+    const spans = document.querySelectorAll('.definition-word');
+    spans.forEach(span => span.classList.remove('highlight-definition'));
+
+    const a = definitionAudioRef.current;
+    if (!a) return;
+
+    a.onended = null;
+    a.onerror = null;
+
+    try {
+      a.pause();
+      a.currentTime = 0;
+      a.removeAttribute("src");
+      a.load();
+    } catch {}
+  };
+
   useEffect(() => {
     async function loadBook() {
       try {
@@ -84,6 +115,7 @@ function BookReader({ bookId, useApi = true }) {
   const goToPage = (newIndex) => {
     stopAudio();
     setCurrentPageIndex(newIndex);
+    setWordDefinition(null); // Clear definition when changing pages
   };
 
   const canGoPrev = book ? currentPageIndex > 0 : false;
@@ -183,8 +215,161 @@ function BookReader({ bookId, useApi = true }) {
     else startReadingPage();
   };
 
+  const fetchWordDefinition = async (word) => {
+    try {
+      setLoadingDefinition(true);
+      setError(null);
+      
+      const res = await fetch(`${API_BASE}/book_reader/definition`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ word }),
+      });
+      
+      if (!res.ok) {
+        throw new Error(`Failed to fetch definition (${res.status})`);
+      }
+      
+      const data = await res.json();
+      setWordDefinition(data);
+      
+      // Auto-scroll to Word Helper section after definition loads
+      setTimeout(() => {
+        const wordHelperElement = document.getElementById("word-helper-section");
+        if (wordHelperElement) {
+          wordHelperElement.scrollIntoView({ 
+            behavior: "smooth", 
+            block: "nearest" 
+          });
+        }
+      }, 100);
+      
+    } catch (e) {
+      console.error("Error fetching definition:", e);
+      setError(e.message || "Failed to fetch word definition");
+    } finally {
+      setLoadingDefinition(false);
+    }
+  };
+
+  const handleWordClick = (word) => {
+    console.log("Word clicked:", word);
+    stopDefinitionAudio(); // Stop any playing definition audio
+    fetchWordDefinition(word);
+  };
+
+  const requestDefinitionAudio = async (text) => {
+    const words = text.split(/\s+/).filter(w => w.length > 0);
+    
+    const res = await fetch(`${API_BASE}/book_reader/generate-definition-audio`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ 
+        text: text,
+        words: words 
+      }),
+    });
+    
+    if (!res.ok) {
+      const txt = await res.text().catch(() => "");
+      throw new Error(`TTS failed (${res.status}). ${txt}`);
+    }
+    
+    return res.json();
+  };
+
+  const startReadingDefinition = async () => {
+    if (!wordDefinition) return;
+
+    try {
+      stopDefinitionAudio();
+      setError(null);
+
+      // Build text for UI
+      const wordPart = wordDefinition.word;
+      const defPart = wordDefinition.definition;
+      const chinesePart = "Chinese translation: " + wordDefinition.chinese_translation;
+      const fullText = `${wordPart}. ${defPart}. ${chinesePart}`;
+      
+      const tts = await requestDefinitionAudio(fullText);
+      const audioUrl = tts.audio_url;
+      const timings = normalizeTimings(tts.timings);
+
+      if (!audioUrl) throw new Error("No audio_url returned from TTS");
+
+      const audio = definitionAudioRef.current;
+      if (!audio) throw new Error("Audio element not available");
+
+      audio.onended = () => stopDefinitionAudio();
+      audio.onerror = () => {
+        const mediaErr = audio.error;
+        if (!audio.src) return;
+
+        stopDefinitionAudio();
+        setError("Failed to play definition audio");
+      };
+
+      audio.crossOrigin = "anonymous";
+      audio.src = audioUrl;
+      audio.load();
+
+      await new Promise((resolve, reject) => {
+        const ok = () => resolve();
+        const bad = () => reject(new Error("Audio failed to load."));
+        audio.addEventListener("canplay", ok, { once: true });
+        audio.addEventListener("error", bad, { once: true });
+      });
+
+      await audio.play();
+      setIsPlayingDefinition(true);
+
+      // Highlight words as they're read
+      const loop = () => {
+        const t = audio.currentTime || 0;
+        let activeIndex = null;
+
+        for (let i = 0; i < timings.length; i++) {
+          const it = timings[i];
+          if (typeof it.start !== "number" || typeof it.end !== "number") continue;
+          if (t >= it.start && t <= it.end) {
+            activeIndex = it.word_index;
+            break;
+          }
+          if (t < it.start) break;
+        }
+
+        // Highlight the active word
+        const spans = document.querySelectorAll('.definition-word');
+        spans.forEach((span, idx) => {
+          if (activeIndex !== null && idx === activeIndex) {
+            span.classList.add('highlight-definition');
+          } else {
+            span.classList.remove('highlight-definition');
+          }
+        });
+
+        if (!audio.paused && !audio.ended) {
+          definitionRafRef.current = requestAnimationFrame(loop);
+        }
+      };
+
+      definitionRafRef.current = requestAnimationFrame(loop);
+    } catch (e) {
+      stopDefinitionAudio();
+      setError(e.message || "Failed to read definition");
+    }
+  };
+
+  const handleToggleReadDefinition = () => {
+    if (isPlayingDefinition) stopDefinitionAudio();
+    else startReadingDefinition();
+  };
+
   useEffect(() => {
-    return () => stopAudio();
+    return () => {
+      stopAudio();
+      stopDefinitionAudio();
+    };
   }, []);
 
   if (error) {
@@ -279,7 +464,7 @@ function BookReader({ bookId, useApi = true }) {
         display: "flex",
         flexDirection: "column",
         gap: 20,
-        maxWidth: 500,
+        minWidth: 500
       }}>
         {/* Page Info & Controls */}
         <div style={{ 
@@ -326,24 +511,63 @@ function BookReader({ bookId, useApi = true }) {
           </button>
         </div>
 
-        {/* Audio element */}
+        {/* Audio elements */}
         <audio ref={audioRef} preload="auto" />
+        <audio ref={definitionAudioRef} preload="auto" />
 
         {/* Page Display */}
-        <PageWithOverlay page={page} />
+        <PageWithOverlay page={page} onWordClick={handleWordClick} />
 
         {/* Word Helper */}
-        <div>
-          <h3 style={{ 
-            fontSize: 15,
-            fontWeight: 600,
-            marginBottom: 8,
-            color: "#555",
-            textTransform: "uppercase",
-            letterSpacing: "0.5px"
+        <div id="word-helper-section">
+          <div style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 8
           }}>
-            📖 Word Helper
-          </h3>
+            <h3 style={{ 
+              fontSize: 15,
+              fontWeight: 600,
+              margin: 0,
+              color: "#555",
+              textTransform: "uppercase",
+              letterSpacing: "0.5px"
+            }}>
+              📖 Word Helper
+            </h3>
+            
+            {wordDefinition && (
+              <button
+                onClick={handleToggleReadDefinition}
+                style={{
+                  padding: "6px 16px",
+                  borderRadius: 16,
+                  border: "none",
+                  background: isPlayingDefinition
+                    ? "linear-gradient(135deg, #f093fb 0%, #f5576c 100%)"
+                    : "linear-gradient(135deg, #4CAF50 0%, #45a049 100%)",
+                  color: "#fff",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
+                  transition: "all 0.2s"
+                }}
+                onMouseOver={(e) => {
+                  e.currentTarget.style.transform = "translateY(-1px)";
+                  e.currentTarget.style.boxShadow = "0 4px 12px rgba(0,0,0,0.2)";
+                }}
+                onMouseOut={(e) => {
+                  e.currentTarget.style.transform = "translateY(0)";
+                  e.currentTarget.style.boxShadow = "0 2px 8px rgba(0,0,0,0.15)";
+                }}
+              >
+                {isPlayingDefinition ? "⏸ Stop" : "🔊 Read"}
+              </button>
+            )}
+          </div>
+          
           <div
             id="tutor-content"
             style={{
@@ -352,12 +576,76 @@ function BookReader({ bookId, useApi = true }) {
               border: "2px solid #e0e0e0",
               borderRadius: 8,
               padding: 16,
-              minHeight: 60,
+              minHeight: 80,
               color: "#666",
-              lineHeight: 1.6
+              lineHeight: 1.6,
+              overflowY: "auto",
+              wordBreak: "break-word"
             }}
           >
-            Click a word to learn more about it.
+            {loadingDefinition ? (
+              <div style={{ color: "#667eea", fontWeight: 500 }}>
+                🔍 Loading definition...
+              </div>
+            ) : wordDefinition ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {/* Word Title */}
+                <div style={{ 
+                  fontSize: 18, 
+                  fontWeight: 700, 
+                  color: "#333",
+                  borderBottom: "2px solid #e0e0e0",
+                  paddingBottom: 8
+                }}>
+                  {wordDefinition.word.split(/\s+/).map((word, idx) => (
+                    <span key={idx} className="definition-word" style={{ marginRight: 4 }}>
+                      {word}
+                    </span>
+                  ))}
+                </div>
+                
+                {/* English Definition */}
+                <div style={{ fontSize: 14, lineHeight: 1.5 }}>
+                  {wordDefinition.definition.split(/\s+/).map((word, idx) => (
+                    <span 
+                      key={idx + wordDefinition.word.split(/\s+/).length} 
+                      className="definition-word" 
+                      style={{ marginRight: 4 }}
+                    >
+                      {word}
+                    </span>
+                  ))}
+                </div>
+                
+                {/* Chinese Translation */}
+                <div style={{ 
+                  fontSize: 15,
+                  color: "#667eea",
+                  fontWeight: 600,
+                  marginTop: 4
+                }}>
+                  中文: {wordDefinition.chinese_translation.split(/\s+/).map((word, idx) => (
+                    <span 
+                      key={idx + wordDefinition.word.split(/\s+/).length + wordDefinition.definition.split(/\s+/).length} 
+                      className="definition-word" 
+                      style={{ marginRight: 4 }}
+                    >
+                      {word}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div style={{ 
+                display: "flex", 
+                alignItems: "center", 
+                justifyContent: "center",
+                height: "100%",
+                color: "#999"
+              }}>
+                Click a word to learn more about it.
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -399,7 +687,7 @@ function BookReader({ bookId, useApi = true }) {
   );
 }
 
-function PageWithOverlay({ page }) {
+function PageWithOverlay({ page, onWordClick }) {
   const [aspectRatio, setAspectRatio] = useState(null);
 
   useEffect(() => {
@@ -413,7 +701,7 @@ function PageWithOverlay({ page }) {
   };
 
   const padFactor = 0.05;
-  const containerWidth = 450;
+  const containerWidth = 500;
   const containerHeight = aspectRatio ? containerWidth * aspectRatio : containerWidth * 1.4;
 
   return (
@@ -421,13 +709,15 @@ function PageWithOverlay({ page }) {
       style={{
         position: "relative",
         width: containerWidth,
+        maxWidth: containerWidth,
         height: containerHeight,
         border: "2px solid #e0e0e0",
         borderRadius: 12,
         overflow: "hidden",
         background: "#fff",
         margin: "0 auto",
-        boxShadow: "0 4px 12px rgba(0,0,0,0.08)"
+        boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
+        flexShrink: 0
       }}
     >
       <img
@@ -467,9 +757,7 @@ function PageWithOverlay({ page }) {
                 cursor: "pointer",
               }}
               onClick={(e) => {
-                const wordText = word.text;
-                const tutor = document.getElementById("tutor-content");
-                if (tutor) tutor.textContent = `Selected "${wordText}".`;
+                onWordClick(word.text);
                 e.stopPropagation();
               }}
             />

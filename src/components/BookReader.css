@@ -8,3 +8,17 @@
   box-shadow: 0 0 6px rgba(255, 235, 59, 0.6);
   border-radius: 4px;
 }
+
+.definition-word {
+  display: inline-block;
+  padding: 2px 4px;
+  border-radius: 4px;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.definition-word.highlight-definition {
+  background-color: rgba(255, 235, 59, 0.25);
+  box-shadow: 0 0 6px rgba(255, 235, 59, 0.6);
+  color: black;
+  font-weight: 600;
+}
