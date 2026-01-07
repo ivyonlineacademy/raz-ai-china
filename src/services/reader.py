@@ -21,6 +21,10 @@ class AudioRequest(BaseModel):
     book_id: int
     page_number: int
 
+class DefinitionAudioRequest(BaseModel):
+    text: str
+    words: List[str]
+
 class WordTiming(BaseModel):
     word_index: int
     start: float
@@ -256,6 +260,191 @@ def generate_audio(req: AudioRequest):
     ).execute()
     
     print(f"Cached audio and {len(synced_timings)} timings")
+
+    return {
+        "audio_url": public_url,
+        "timings": synced_timings,
+    }
+
+
+# --- Word Definition Feature ---
+from google import genai
+
+# Configure Gemini
+GEMINI_API_KEY = os.getenv("GOOGLE_API_KEY")
+if not GEMINI_API_KEY:
+    raise ValueError("GOOGLE_API_KEY environment variable not set")
+
+# Initialize the client
+client = genai.Client(api_key=GEMINI_API_KEY)
+
+class WordDefinitionRequest(BaseModel):
+    word: str
+
+class WordDefinitionResponse(BaseModel):
+    word: str
+    definition: str
+    chinese_translation: str
+    formatted_text: str  # For display: "word - definition (chinese)"
+    audio_text: str      # For TTS: "word. definition. chinese translation"
+
+def get_word_definition(word: str) -> WordDefinitionResponse:
+    """
+    Get word definition and Chinese translation from Gemini.
+    
+    Args:
+        word: The English word to define
+        
+    Returns:
+        WordDefinitionResponse with definition and translation
+    """
+    try:
+        print(f"📚 Fetching definition for: {word}")
+        
+        # Create the prompt
+        prompt = f"""You are a helpful dictionary assistant for English language learners.
+
+For the word: "{word}"
+
+Please provide:
+1. A simple, clear English definition (suitable for children/learners, one sentence)
+2. The simplified Chinese translation of the word
+
+Format your response EXACTLY like this (no extra text):
+Definition: <your definition here>
+Chinese: <chinese translation here>
+
+Example:
+Definition: A small animal with fur that people keep as a pet and that catches mice.
+Chinese: 猫
+
+Now define the word "{word}"."""
+
+        # Call Gemini
+        response = client.models.generate_content(
+            model='gemini-2.5-flash',
+            contents=prompt
+        )
+        
+        if not response or not response.text:
+            raise HTTPException(
+                status_code=500,
+                detail="Gemini returned empty response"
+            )
+        
+        # Parse response
+        text = response.text.strip()
+        lines = text.split('\n')
+        
+        definition = ""
+        chinese = ""
+        
+        for line in lines:
+            line = line.strip()
+            if line.startswith("Definition:"):
+                definition = line.replace("Definition:", "").strip()
+            elif line.startswith("Chinese:"):
+                chinese = line.replace("Chinese:", "").strip()
+        
+        if not definition or not chinese:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Could not parse Gemini response: {text}"
+            )
+        
+        # Format for display and audio
+        formatted_text = f"{word} - {definition} ({chinese})"
+        audio_text = f"{word}. {definition}. Chinese translation: {chinese}"
+        
+        print(f"Got definition: {formatted_text}")
+        
+        return WordDefinitionResponse(
+            word=word,
+            definition=definition,
+            chinese_translation=chinese,
+            formatted_text=formatted_text,
+            audio_text=audio_text
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Error fetching definition: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to get word definition: {str(e)}"
+        )
+    
+def generate_definition_audio(req: DefinitionAudioRequest):
+    """
+    Generate audio for word definition with word-level timings.
+    Simpler version without database - works with plain text.
+    """
+    
+    # 1) Build cache key from text
+    text_hash = hashlib.md5(req.text.encode("utf-8")).hexdigest()
+    voice_id = "cosyvoice-v2:longxiaochun_v2:definition"
+
+    # 2) Check cache
+    cached = (
+        supabase.table("audio_cache")
+        .select("audio_url, alignment_json")
+        .eq("text_hash", text_hash)
+        .eq("voice_id", voice_id)
+        .execute()
+    )
+
+    if cached.data:
+        print("✅ CACHE HIT: Serving existing definition audio")
+        return {
+            "audio_url": cached.data[0]["audio_url"],
+            "timings": cached.data[0].get("alignment_json") or [],
+        }
+
+    # 3) Generate audio
+    print(f"⚠️ CACHE MISS: Generating definition audio for: {req.text[:50]}...")
+    audio_bytes = call_aliyun_tts(req.text)
+
+    # 4) Create word list for alignment
+    words_for_alignment = [
+        {"word_index": i, "word_text": word}
+        for i, word in enumerate(req.words)
+    ]
+
+    # 5) Align words
+    synced_timings = align_words_with_whisperx(audio_bytes, words_for_alignment)
+
+    # 6) Upload to storage
+    filename = f"def_{text_hash}.mp3"
+    bucket = "audio-cache"
+
+    try:
+        existing_files = supabase.storage.from_(bucket).list()
+        if any(f['name'] == filename for f in existing_files):
+            print(f"Removing existing file: {filename}")
+            supabase.storage.from_(bucket).remove([filename])
+    except Exception as e:
+        print(f"Could not check/remove existing file: {e}")
+
+    supabase.storage.from_(bucket).upload(
+        path=filename,
+        file=audio_bytes,
+        file_options={"content-type": "audio/mpeg"},
+    )
+    
+    public_url = supabase.storage.from_(bucket).get_public_url(filename)
+
+    # 7) Cache it
+    supabase.table("audio_cache").insert(
+        {
+            "text_hash": text_hash,
+            "voice_id": voice_id,
+            "audio_url": public_url,
+            "alignment_json": synced_timings,
+        }
+    ).execute()
 
     return {
         "audio_url": public_url,
