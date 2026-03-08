@@ -3,7 +3,7 @@ from supabase import create_client, Client
 from dotenv import load_dotenv
 
 # Load environment variables
-load_dotenv("src/.env")
+load_dotenv()
 
 # 1. Setup Supabase Client
 url: str = os.environ.get("SUPABASE_URL")
@@ -105,7 +105,7 @@ def get_book_payload(book_id):
 # --- Usage ---
 if __name__ == "__main__":
     # Replace with a real ID from your DB
-    result = get_book_payload(202) 
+    result = get_book_payload(2) 
     
     import json
     print(json.dumps(result, indent=2))
