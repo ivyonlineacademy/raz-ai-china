@@ -232,8 +232,9 @@ export default function BooksReaderPage() {
           <ul style={{ margin: 0, paddingLeft: 20 }}>
             <li>Select a reading level</li>
             <li>Choose a book</li>
-            <li>Click "Read Page" to hear it</li>
-            <li>Words highlight as they're read</li>
+            <li>Play one sentence at a time</li>
+            <li>Repeat the sentence into the microphone</li>
+            <li>The page only advances when the sentence is correct</li>
           </ul>
         </div>
       </div>
