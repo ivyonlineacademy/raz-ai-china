@@ -10,7 +10,7 @@ import requests
 import json
 from .audio import generate_audio as dashscope_generate_audio  
 try:
-    from playsound import playsound
+    from playsound3 import playsound
 except ImportError:
     playsound = None
     print("⚠️ playsound not installed; audio will not play automatically")
@@ -208,12 +208,12 @@ def get_word_definition(word: str) -> WordDefinitionResponse:
     payload = {
         "model": MODEL_NAME,
         "messages": [{"role": "user", "content": f"""
-You are a vocabulary tutor.
+You are a vocabulary tutor. 
+                      
+Define the word '{word_norm}' in simple English (one sentence, easy words). 
+Then translate the word itself into Simplified Chinese.
 
-Define the word '{word_norm}' in simple English.
-Then translate the definition into Chinese.
-
-Return JSON in this exact format:
+Return JSON in this exact format: 
 {{"en": "...", "zh": "..."}}
 """}]
     }
