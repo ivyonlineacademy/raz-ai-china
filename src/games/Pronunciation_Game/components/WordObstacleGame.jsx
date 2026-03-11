@@ -1,12 +1,3 @@
-/*
-TODO:
-- Integrate a more accurate speech recognition service (Should be provided by Ahmed) for better pronunciation grading.
-- Improve the player sprite animations with higher quality art assets.
-- Implement more detailed logic for pronunciation scoring to determine passing criteria.
-- Add sound effects and background music to enhance the gaming experience.
-- Figure out how to work in specific user data for personalized word lists and different levels.
-*/
-
 // src/games/Pronunciation_Game/components/WordObstacleGame.jsx
 import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
@@ -26,12 +17,8 @@ const JUMP_APEX_X = 390;      // peak of the jump, above the rock
 const LAND_X = 470;           // where the dino lands after the rock
 
 const JUMP_HEIGHT = 80;       // how high the jump is (pixels up)
-
-function getSpeechRecognition() {
-  const SpeechRecognition =
-    window.SpeechRecognition || window.webkitSpeechRecognition;
-  return SpeechRecognition ? new SpeechRecognition() : null;
-}
+const API_BASE = import.meta.env.VITE_AI_LOGIC_API_BASE || "http://localhost:8000";
+const DEFAULT_CHILD_ID = "pronunciation-game";
 
 export default function WordObstacleGame() {
   const [lives, setLives] = useState(MAX_LIVES);
@@ -47,80 +34,190 @@ export default function WordObstacleGame() {
 
   const [recognizedText, setRecognizedText] = useState("");
   const [error, setError] = useState(null);
+  const [feedback, setFeedback] = useState("");
+  const [score, setScore] = useState(null);
 
-  const recognitionRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const mediaStreamRef = useRef(null);
+  const audioChunksRef = useRef([]);
+  const stopTimeoutRef = useRef(null);
+  const sessionIdRef = useRef(null);
+  const feedbackAudioRef = useRef(null);
+  const feedbackAudioUrlRef = useRef(null);
   const currentWord = level1Words[currentIndex]?.word || "";
 
-  // Setup Web Speech API
-
-  // THIS IS A SIMPLE INITIAL SETUP USING THE BUILT IN MICROPHONE RECOGNITION.
-  // WE SHOULD CONSIDER USING SOMETHING MORE ACCURATE (being covered by Ahmed's API?)
   useEffect(() => {
-    const rec = getSpeechRecognition();
-    console.log("SpeechRecognition instance:", rec);
+    setRecognizedText("");
+    setFeedback("");
+    setScore(null);
+    sessionIdRef.current = null;
 
-    if (!rec) {
-      setError(
-        "Speech recognition is not supported in this browser. Try Chrome on desktop or Android."
-      );
-      return;
+    let cancelled = false;
+
+    async function createSession() {
+      try {
+        const formData = new FormData();
+        formData.append("child_id", DEFAULT_CHILD_ID);
+
+        const res = await fetch(`${API_BASE}/session/new`, {
+          method: "POST",
+          body: formData,
+        });
+
+        if (!res.ok) {
+          throw new Error("Could not create a pronunciation session.");
+        }
+
+        const data = await res.json();
+        if (!cancelled) {
+          sessionIdRef.current = data.session_id;
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.error("Session setup failed:", err);
+          setError("The pronunciation API is unavailable right now.");
+        }
+      }
     }
 
-    rec.lang = "en-US";
-    rec.continuous = false;
-    rec.interimResults = false;
-
-    rec.onstart = () => {
-      setStatus("listening");
-      setRecognizedText("");
-      setError(null);
-    };
-
-    rec.onerror = (event) => {
-      console.error("Speech error", event);
-
-      let msg = "I couldn't hear that. Try again.";
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        msg = "Please allow microphone access in your browser settings.";
-      } else if (event.error === "no-speech") {
-        msg = "I didn’t hear anything. Try speaking a bit louder.";
-      } else if (event.error === "aborted") {
-        msg = "Listening was interrupted. Tap the mic to try again.";
-      }
-
-      setError(msg);
-      setStatus("ready");
-    };
-
-    rec.onresult = (event) => {
-      const transcript = Array.from(event.results)
-        .map((r) => r[0].transcript)
-        .join(" ")
-        .trim()
-        .toLowerCase();
-
-      setRecognizedText(transcript);
-      checkPronunciation(transcript);
-    };
-
-    rec.onend = () => {
-      setStatus((prev) => (prev === "listening" ? "ready" : prev));
-    };
-
-    recognitionRef.current = rec;
+    if (currentWord) {
+      createSession();
+    }
 
     return () => {
-      rec.abort();
+      cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentWord]);
+
+  useEffect(() => {
+    return () => {
+      cleanupRecording();
+      cleanupFeedbackAudio();
+    };
   }, []);
 
-  function startListening() {
-    const rec = recognitionRef.current;
+  function cleanupRecording() {
+    if (stopTimeoutRef.current) {
+      clearTimeout(stopTimeoutRef.current);
+      stopTimeoutRef.current = null;
+    }
 
-    if (!rec) {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      mediaRecorderRef.current.stop();
+    }
+
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+
+    mediaRecorderRef.current = null;
+  }
+
+  function cleanupFeedbackAudio() {
+    if (feedbackAudioRef.current) {
+      feedbackAudioRef.current.pause();
+      feedbackAudioRef.current = null;
+    }
+
+    if (feedbackAudioUrlRef.current) {
+      URL.revokeObjectURL(feedbackAudioUrlRef.current);
+      feedbackAudioUrlRef.current = null;
+    }
+  }
+
+  async function speakFeedback(text) {
+    if (!text) return;
+
+    cleanupFeedbackAudio();
+
+    try {
+      const res = await fetch(`${API_BASE}/tts?text=${encodeURIComponent(text)}`);
+      if (!res.ok) {
+        throw new Error("Could not generate feedback audio.");
+      }
+
+      const audioBlob = await res.blob();
+      const audioUrl = URL.createObjectURL(audioBlob);
+      const audio = new Audio(audioUrl);
+
+      feedbackAudioUrlRef.current = audioUrl;
+      feedbackAudioRef.current = audio;
+
+      audio.onended = () => {
+        cleanupFeedbackAudio();
+      };
+
+      await audio.play();
+    } catch (err) {
+      console.error("TTS playback failed:", err);
+    }
+  }
+
+  async function ensureSessionId() {
+    if (sessionIdRef.current) return sessionIdRef.current;
+
+    const formData = new FormData();
+    formData.append("child_id", DEFAULT_CHILD_ID);
+
+    const res = await fetch(`${API_BASE}/session/new`, {
+      method: "POST",
+      body: formData,
+    });
+
+    if (!res.ok) {
+      throw new Error("Could not create a pronunciation session.");
+    }
+
+    const data = await res.json();
+    sessionIdRef.current = data.session_id;
+    return data.session_id;
+  }
+
+  async function submitPronunciation(audioBlob) {
+    const sessionId = await ensureSessionId();
+    const formData = new FormData();
+    formData.append("audio", audioBlob, "pronunciation.webm");
+    formData.append("child_id", DEFAULT_CHILD_ID);
+    formData.append("target_word", currentWord);
+    formData.append("session_id", sessionId);
+    formData.append("native_language", "Unknown");
+
+    const res = await fetch(`${API_BASE}/assess`, {
+      method: "POST",
+      body: formData,
+    });
+
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+
+    if (!res.ok) {
+      throw new Error(data?.detail || "Pronunciation assessment failed.");
+    }
+
+    setRecognizedText(currentWord);
+    setFeedback(data.feedback || "");
+    setScore(typeof data.score === "number" ? data.score : null);
+
+    if (data.feedback) {
+      speakFeedback(data.feedback);
+    }
+
+    if (data.passed) {
+      handleCorrect();
+    } else {
+      handleIncorrect();
+    }
+  }
+
+  async function startListening() {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setError(
-        "Speech recognition is not available in this browser right now. Make sure you're using Chrome and microphone access is allowed."
+        "Audio recording is not supported in this browser. Try Chrome or Safari with microphone access enabled."
       );
       return;
     }
@@ -129,28 +226,67 @@ export default function WordObstacleGame() {
 
     try {
       setError(null);
-      rec.start();
+      setFeedback("");
+      setScore(null);
+      setRecognizedText("");
+
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+
+      mediaStreamRef.current = stream;
+      mediaRecorderRef.current = recorder;
+      audioChunksRef.current = [];
+
+      recorder.onstart = () => {
+        setStatus("listening");
+      };
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          audioChunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onerror = (event) => {
+        console.error("Recording error:", event);
+        setError("The microphone recording failed. Try again.");
+        setStatus("ready");
+        cleanupRecording();
+      };
+
+      recorder.onstop = async () => {
+        const blob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || "audio/webm",
+        });
+
+        cleanupRecording();
+
+        if (!blob.size) {
+          setError("I didn’t hear anything. Try speaking a bit louder.");
+          setStatus("ready");
+          return;
+        }
+
+        try {
+          await submitPronunciation(blob);
+        } catch (err) {
+          console.error("Assessment failed:", err);
+          setError(err.message || "The pronunciation API request failed.");
+          setStatus("ready");
+        }
+      };
+
+      recorder.start();
+      stopTimeoutRef.current = setTimeout(() => {
+        if (recorder.state !== "inactive") {
+          recorder.stop();
+        }
+      }, 2500);
     } catch (err) {
-      console.error("Error starting recognition:", err);
-      setError("The microphone is not ready yet. Wait a moment and tap again.");
-    }
-  }
-
-    // THIS IS WHERE WE CONNECT AHMEDS SPEECH GRADING API - good luck soldier
-    // for now its just a simple string comparison so it can be very inaccurate
-    // gonna have to implement some more detailed logic in order to help determine
-    // how good of a score is needed for a word to be considered passing.
-  function checkPronunciation(transcript) {
-    const target = currentWord.toLowerCase();
-
-    const isMatch =
-      transcript === target ||
-      transcript.replace(/[^\w]/g, "") === target.replace(/[^\w]/g, "");
-
-    if (isMatch) {
-      handleCorrect();
-    } else {
-      handleIncorrect();
+      console.error("Error starting recording:", err);
+      setError("The microphone is not ready yet. Check permissions and try again.");
+      setStatus("ready");
+      cleanupRecording();
     }
   }
 
@@ -187,12 +323,17 @@ export default function WordObstacleGame() {
   }
 
   function resetGame() {
+    cleanupRecording();
+    cleanupFeedbackAudio();
+    sessionIdRef.current = null;
     setLives(MAX_LIVES);
     setCurrentIndex(0);
     setStatus("ready");
     setIsRunning(false);
     setRecognizedText("");
     setError(null);
+    setFeedback("");
+    setScore(null);
   }
 
   const canPlay = status === "ready" || status === "incorrect";
@@ -214,7 +355,7 @@ export default function WordObstacleGame() {
               onClick={startListening}
               disabled={!canPlay}
             >
-              {status === "listening" ? "Listening..." : "🎤 Tap to speak"}
+              {status === "listening" ? "Listening..." : "🎤 Tap to record"}
             </button>
           </>
         )}
@@ -222,9 +363,15 @@ export default function WordObstacleGame() {
         {/* Feedback */}
         {recognizedText && (
           <p className="pg-feedback">
-            You said: <strong>{recognizedText}</strong>
+            Attempt recorded for: <strong>{recognizedText}</strong>
           </p>
         )}
+        {score !== null && (
+          <p className="pg-feedback">
+            Score: <strong>{score}</strong>
+          </p>
+        )}
+        {feedback && <p className="pg-feedback">{feedback}</p>}
         {error && <p className="pg-error">{error}</p>}
 
         {status === "correct" && (
