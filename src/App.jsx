@@ -10,6 +10,7 @@ import Header from './components/Header';
 import GameScene from './Boulder_Game/GameScene';
 import BookReaderPage from './components/BookReaderPage';
 import PronunciationGamePage from './pages/PronunciationGamePage';
+import BookQuizPage from './components/BookQuizPage';
 
 // Home page: /
 function HomePage() {
@@ -60,6 +61,9 @@ function App() {
 
       {/* Pronunciation Game route*/}
       <Route path="/pronunciation-game" element={<PronunciationGamePage />} />
+
+      {/* Book Quiz route */}
+      <Route path="/quiz/:bookId" element={<BookQuizPage />} />
     </Routes>
   );
 }
