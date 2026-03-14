@@ -249,8 +249,8 @@ import httpx
 import os
 
 ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY")
-# "Gigi" is a great child-like voice, but you can swap this ID for any voice in your VoiceLab
-ELEVENLABS_VOICE_ID = "YeJvxQiuGycUuaORfuAA" 
+# Keep word-model TTS separate from the reader voice.
+ELEVENLABS_VOICE_ID = os.getenv("ELEVENLABS_WORD_VOICE_ID", "YeJvxQiuGycUuaORfuAA")
 
 async def synthesize_word_async(text: str, language: str = "en-US") -> bytes:
     """
