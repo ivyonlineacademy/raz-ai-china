@@ -1,6 +1,9 @@
 import React from "react";
+import { useNavigate } from "react-router-dom";
 
 export default function NavBar() {
+  const navigate = useNavigate();
+
   return (
     <nav style={{
       position: 'fixed',
@@ -29,32 +32,36 @@ export default function NavBar() {
           IvyRead Learning App
         </div>
 
-        
         <div style={{ display: 'flex', gap: '16px' }}>
           <a href="#" style={{ textDecoration: 'none', color: '#D1FAE5', fontWeight: 500 }}>Features</a>
           <a href="#" style={{ textDecoration: 'none', color: '#D1FAE5', fontWeight: 500 }}>About</a>
         </div>
 
-        {/* Buttons */}
         <div style={{ display: 'flex', gap: '12px' }}>
-          <button style={{
-            padding: '8px 16px',
-            borderRadius: "20px",
-            border: 'none',
-            backgroundColor: '#6EE7B7', 
-            color: '#065F46',             
-            fontWeight: 500
-          }}>Log in</button>
-          <button style={{
-            padding: '8px 16px',
-            borderRadius: "20px",
-            border: 'none',
-            backgroundColor: '#6EE7B7', 
-            color: '#065F46',
-            fontWeight: 500
-          }}>Sign Up</button>
+          <button
+            onClick={() => navigate('/login')}
+            style={{
+              padding: '8px 16px',
+              borderRadius: "20px",
+              border: 'none',
+              backgroundColor: '#6EE7B7', 
+              color: '#065F46',             
+              fontWeight: 500,
+              cursor: 'pointer'
+            }}>Log in</button>
+          <button
+            onClick={() => navigate('/signup')}
+            style={{
+              padding: '8px 16px',
+              borderRadius: "20px",
+              border: 'none',
+              backgroundColor: '#6EE7B7', 
+              color: '#065F46',
+              fontWeight: 500,
+              cursor: 'pointer'
+            }}>Sign Up</button>
         </div>
       </div>
     </nav>
-  )
+  );
 }
