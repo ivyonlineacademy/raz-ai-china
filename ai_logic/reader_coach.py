@@ -32,7 +32,7 @@ log = logging.getLogger(__name__)
 AZURE_KEY           = os.getenv("AZURE_SPEECH_KEY")
 AZURE_REGION        = os.getenv("AZURE_REGION", "eastus")
 ELEVENLABS_API_KEY  = os.getenv("ELEVENLABS_API_KEY")
-ELEVENLABS_VOICE_ID = os.getenv("ELEVENLABS_VOICE_ID", "XB0fDUnXU5powFXDhCwa")
+ELEVENLABS_VOICE_ID = os.getenv("ELEVENLABS_READER_VOICE_ID") or os.getenv("ELEVENLABS_VOICE_ID", "XB0fDUnXU5powFXDhCwa")
 GEMINI_API_KEY      = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
 
 MAX_ATTEMPTS   = 3
@@ -189,8 +189,6 @@ async def evaluate_node(state: SentenceCoachingState) -> dict:
 def evaluate_router(state: SentenceCoachingState) -> str:
     if state["passed"]:
         return "celebrate"
-    if state["attempt_number"] >= MAX_ATTEMPTS:
-        return "move_on"
     return "generate_feedback"
 
 
@@ -251,35 +249,19 @@ async def celebrate_node(state: SentenceCoachingState) -> dict:
     return {"feedback": msg, "passed": True, "done": True}
 
 
-async def move_on_node(state: SentenceCoachingState) -> dict:
-    """Max attempts reached — acknowledge effort and signal frontend to advance."""
-    result     = state["current_result"]
-    main_issue = ""
-    if result["omitted"]:
-        main_issue = f"Try not to skip words like '{result['omitted'][0]}'."
-    elif result["mispronounced"]:
-        main_issue = f"Keep practicing the word '{result['mispronounced'][0]}'."
-    elif result["fluency_score"] < 60:
-        main_issue = "Try reading a little slower next time."
-    msg = f"Great effort! {main_issue} Let's keep going — you can always come back to practice this one! 💪"
-    return {"feedback": msg, "done": True, "passed": False}
-
-
 def build_sentence_graph(checkpointer=None):
     graph = StateGraph(SentenceCoachingState)
     graph.add_node("assess",            assess_node)
     graph.add_node("evaluate",          evaluate_node)
     graph.add_node("generate_feedback", generate_feedback_node)
     graph.add_node("celebrate",         celebrate_node)
-    graph.add_node("move_on",           move_on_node)
     graph.set_entry_point("assess")
     graph.add_edge("assess",            "evaluate")
     graph.add_edge("generate_feedback", END)
     graph.add_edge("celebrate",         END)
-    graph.add_edge("move_on",           END)
     graph.add_conditional_edges(
         "evaluate", evaluate_router,
-        {"celebrate": "celebrate", "generate_feedback": "generate_feedback", "move_on": "move_on"}
+        {"celebrate": "celebrate", "generate_feedback": "generate_feedback"}
     )
     return graph.compile(checkpointer=checkpointer or MemorySaver())
 
