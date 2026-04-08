@@ -1,14 +1,21 @@
+/*
+TODO:
+- Wire this up to Ahmed's pronunciation grading API in production.
+- Improve the player sprite animations with higher quality art assets.
+- Tune the scoring threshold for "correct" vs "try again".
+- Add sound effects and background music to enhance the gaming experience.
+- Figure out how to work in specific user data for personalized word lists and levels.
+*/
+
 // src/games/Pronunciation_Game/components/WordObstacleGame.jsx
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { level1Words } from "../data/level1Words";
 import "../PronunciationGame.css";
 
-// player (dinosaur for now ig) sprite
 import dinoSprite from "../assets/player-sprite.png";
 
 const MAX_LIVES = 3;
-
 const RUN_DISTANCE = 800;     // distance to run
 const RUN_DURATION = 2;       // speed to run
 
@@ -17,276 +24,131 @@ const JUMP_APEX_X = 390;      // peak of the jump, above the rock
 const LAND_X = 470;           // where the dino lands after the rock
 
 const JUMP_HEIGHT = 80;       // how high the jump is (pixels up)
-const API_BASE = import.meta.env.VITE_AI_LOGIC_API_BASE || "http://localhost:8000";
-const DEFAULT_CHILD_ID = "pronunciation-game";
+const PASS_THRESHOLD = 75;    // TODO: tune this once grading is live
+
+// Backend endpoint to grade pronunciation.
+// In dev, you can override this with Vite env:
+//   VITE_PRONUNCIATION_API_URL=http://localhost:8000/api/v1/pronunciation/grade
+const PRONUNCIATION_API_URL =
+  import.meta.env.VITE_PRONUNCIATION_API_URL ??
+  "http://localhost:8000/api/v1/pronunciation/grade";
+
+console.log("🎯 Using pronunciation API:", PRONUNCIATION_API_URL);
 
 export default function WordObstacleGame() {
   const [lives, setLives] = useState(MAX_LIVES);
   const [currentIndex, setCurrentIndex] = useState(0);
 
-  // UI/game status
-  // states:
-  // "ready" | "listening" | "correct" | "incorrect" | "level-complete" | "game-over"
+  // "ready" | "listening" | "grading" | "correct" | "incorrect" | "level-complete" | "game-over"
   const [status, setStatus] = useState("ready");
 
-  // animation state (separate so visuals don't fight with status) (currently disabled due to poor sprites)
+  // animation state
   const [isRunning, setIsRunning] = useState(false);
 
-  const [recognizedText, setRecognizedText] = useState("");
+  // recording / backend feedback
+  const [isRecording, setIsRecording] = useState(false);
+  const [feedbackScript, setFeedbackScript] = useState("");
   const [error, setError] = useState(null);
-  const [feedback, setFeedback] = useState("");
-  const [score, setScore] = useState(null);
 
   const mediaRecorderRef = useRef(null);
-  const mediaStreamRef = useRef(null);
-  const audioChunksRef = useRef([]);
-  const stopTimeoutRef = useRef(null);
-  const sessionIdRef = useRef(null);
-  const feedbackAudioRef = useRef(null);
-  const feedbackAudioUrlRef = useRef(null);
   const currentWord = level1Words[currentIndex]?.word || "";
 
-  useEffect(() => {
-    setRecognizedText("");
-    setFeedback("");
-    setScore(null);
-    sessionIdRef.current = null;
+  const canPlay = (status === "ready" || status === "incorrect") && !isRecording;
 
-    let cancelled = false;
+  // 👉 Start recording audio from the mic, then send it to the backend
+  async function startRecording() {
+    if (!canPlay) return;
 
-    async function createSession() {
-      try {
-        const formData = new FormData();
-        formData.append("child_id", DEFAULT_CHILD_ID);
-
-        const res = await fetch(`${API_BASE}/session/new`, {
-          method: "POST",
-          body: formData,
-        });
-
-        if (!res.ok) {
-          throw new Error("Could not create a pronunciation session.");
-        }
-
-        const data = await res.json();
-        if (!cancelled) {
-          sessionIdRef.current = data.session_id;
-        }
-      } catch (err) {
-        if (!cancelled) {
-          console.error("Session setup failed:", err);
-          setError("The pronunciation API is unavailable right now.");
-        }
-      }
-    }
-
-    if (currentWord) {
-      createSession();
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [currentWord]);
-
-  useEffect(() => {
-    return () => {
-      cleanupRecording();
-      cleanupFeedbackAudio();
-    };
-  }, []);
-
-  function cleanupRecording() {
-    if (stopTimeoutRef.current) {
-      clearTimeout(stopTimeoutRef.current);
-      stopTimeoutRef.current = null;
-    }
-
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      mediaRecorderRef.current.stop();
-    }
-
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
-      mediaStreamRef.current = null;
-    }
-
-    mediaRecorderRef.current = null;
-  }
-
-  function cleanupFeedbackAudio() {
-    if (feedbackAudioRef.current) {
-      feedbackAudioRef.current.pause();
-      feedbackAudioRef.current = null;
-    }
-
-    if (feedbackAudioUrlRef.current) {
-      URL.revokeObjectURL(feedbackAudioUrlRef.current);
-      feedbackAudioUrlRef.current = null;
-    }
-  }
-
-  async function speakFeedback(text) {
-    if (!text) return;
-
-    cleanupFeedbackAudio();
-
-    try {
-      const res = await fetch(`${API_BASE}/tts?text=${encodeURIComponent(text)}`);
-      if (!res.ok) {
-        throw new Error("Could not generate feedback audio.");
-      }
-
-      const audioBlob = await res.blob();
-      const audioUrl = URL.createObjectURL(audioBlob);
-      const audio = new Audio(audioUrl);
-
-      feedbackAudioUrlRef.current = audioUrl;
-      feedbackAudioRef.current = audio;
-
-      audio.onended = () => {
-        cleanupFeedbackAudio();
-      };
-
-      await audio.play();
-    } catch (err) {
-      console.error("TTS playback failed:", err);
-    }
-  }
-
-  async function ensureSessionId() {
-    if (sessionIdRef.current) return sessionIdRef.current;
-
-    const formData = new FormData();
-    formData.append("child_id", DEFAULT_CHILD_ID);
-
-    const res = await fetch(`${API_BASE}/session/new`, {
-      method: "POST",
-      body: formData,
-    });
-
-    if (!res.ok) {
-      throw new Error("Could not create a pronunciation session.");
-    }
-
-    const data = await res.json();
-    sessionIdRef.current = data.session_id;
-    return data.session_id;
-  }
-
-  async function submitPronunciation(audioBlob) {
-    const sessionId = await ensureSessionId();
-    const formData = new FormData();
-    formData.append("audio", audioBlob, "pronunciation.webm");
-    formData.append("child_id", DEFAULT_CHILD_ID);
-    formData.append("target_word", currentWord);
-    formData.append("session_id", sessionId);
-    formData.append("native_language", "Unknown");
-
-    const res = await fetch(`${API_BASE}/assess`, {
-      method: "POST",
-      body: formData,
-    });
-
-    let data = null;
-    try {
-      data = await res.json();
-    } catch {
-      data = null;
-    }
-
-    if (!res.ok) {
-      throw new Error(data?.detail || "Pronunciation assessment failed.");
-    }
-
-    setRecognizedText(currentWord);
-    setFeedback(data.feedback || "");
-    setScore(typeof data.score === "number" ? data.score : null);
-
-    if (data.feedback) {
-      speakFeedback(data.feedback);
-    }
-
-    if (data.passed) {
-      handleCorrect();
-    } else {
-      handleIncorrect();
-    }
-  }
-
-  async function startListening() {
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setError(
-        "Audio recording is not supported in this browser. Try Chrome or Safari with microphone access enabled."
-      );
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+      setError("Your browser doesn't support audio recording.");
       return;
     }
 
-    if (status === "listening") return;
-
     try {
       setError(null);
-      setFeedback("");
-      setScore(null);
-      setRecognizedText("");
+      setFeedbackScript("");
+      setStatus("listening");
 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const mediaRecorder = new MediaRecorder(stream);
+      const chunks = [];
 
-      mediaStreamRef.current = stream;
-      mediaRecorderRef.current = recorder;
-      audioChunksRef.current = [];
-
-      recorder.onstart = () => {
-        setStatus("listening");
-      };
-
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          audioChunksRef.current.push(event.data);
+      mediaRecorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          chunks.push(event.data);
         }
       };
 
-      recorder.onerror = (event) => {
-        console.error("Recording error:", event);
-        setError("The microphone recording failed. Try again.");
-        setStatus("ready");
-        cleanupRecording();
+      mediaRecorder.onstop = async () => {
+        setIsRecording(false);
+        setStatus("grading");
+
+        // stop mic tracks
+        stream.getTracks().forEach((track) => track.stop());
+
+        const blob = new Blob(chunks, { type: "audio/webm" });
+        await sendAudioForGrading(blob);
       };
 
-      recorder.onstop = async () => {
-        const blob = new Blob(audioChunksRef.current, {
-          type: recorder.mimeType || "audio/webm",
-        });
+      mediaRecorderRef.current = mediaRecorder;
+      setIsRecording(true);
+      mediaRecorder.start();
 
-        cleanupRecording();
-
-        if (!blob.size) {
-          setError("I didn’t hear anything. Try speaking a bit louder.");
-          setStatus("ready");
-          return;
+      // auto-stop after ~2 seconds
+      setTimeout(() => {
+        if (mediaRecorder.state !== "inactive") {
+          mediaRecorder.stop();
         }
-
-        try {
-          await submitPronunciation(blob);
-        } catch (err) {
-          console.error("Assessment failed:", err);
-          setError(err.message || "The pronunciation API request failed.");
-          setStatus("ready");
-        }
-      };
-
-      recorder.start();
-      stopTimeoutRef.current = setTimeout(() => {
-        if (recorder.state !== "inactive") {
-          recorder.stop();
-        }
-      }, 2500);
+      }, 2000);
     } catch (err) {
       console.error("Error starting recording:", err);
-      setError("The microphone is not ready yet. Check permissions and try again.");
+      setError("Unable to access microphone. Check your browser permissions.");
       setStatus("ready");
-      cleanupRecording();
+    }
+  }
+
+  // 👉 Send audio + word to backend grader
+  async function sendAudioForGrading(audioBlob) {
+    try {
+      const formData = new FormData();
+      formData.append("word", currentWord);
+      // 🔴 THIS WAS "audio" BEFORE – must match `audio_file` in FastAPI
+      formData.append("audio_file", audioBlob, "recording.webm");
+
+      const res = await fetch(PRONUNCIATION_API_URL, {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!res.ok) {
+        let detail = "Failed to grade pronunciation.";
+        try {
+          const errData = await res.json();
+          if (errData.detail) detail = errData.detail;
+          console.error("Grader error payload:", errData);
+        } catch {
+          // ignore JSON parse error
+        }
+        throw new Error(detail);
+      }
+
+      const data = await res.json();
+      const score = data.score ?? 0;
+      const script = data.script ?? "";
+
+      setFeedbackScript(script || "");
+      console.log("Pronunciation result:", { score, script });
+
+      if (score >= PASS_THRESHOLD) {
+        handleCorrect();
+      } else {
+        setError(`Let's try again! (Score: ${score})`);
+        handleIncorrect();
+      }
+    } catch (err) {
+      console.error("Error grading pronunciation:", err);
+      setError(err.message || "Something went wrong while grading.");
+      setStatus("ready");
     }
   }
 
@@ -303,6 +165,7 @@ export default function WordObstacleGame() {
       } else {
         setCurrentIndex((i) => i + 1);
         setStatus("ready");
+        setFeedbackScript("");
       }
     }, RUN_DURATION * 1000 + 100);
   }
@@ -323,20 +186,13 @@ export default function WordObstacleGame() {
   }
 
   function resetGame() {
-    cleanupRecording();
-    cleanupFeedbackAudio();
-    sessionIdRef.current = null;
     setLives(MAX_LIVES);
     setCurrentIndex(0);
     setStatus("ready");
     setIsRunning(false);
-    setRecognizedText("");
+    setFeedbackScript("");
     setError(null);
-    setFeedback("");
-    setScore(null);
   }
-
-  const canPlay = status === "ready" || status === "incorrect";
 
   return (
     <div className="pronunciation-game-root">
@@ -352,26 +208,26 @@ export default function WordObstacleGame() {
 
             <button
               className="pg-mic-button"
-              onClick={startListening}
+              onClick={startRecording}
               disabled={!canPlay}
             >
-              {status === "listening" ? "Listening..." : "🎤 Tap to record"}
+              {isRecording || status === "listening"
+                ? "Recording..."
+                : status === "grading"
+                ? "Grading..."
+                : "🎤 Tap to speak (for demo)"}
             </button>
           </>
         )}
 
-        {/* Feedback */}
-        {recognizedText && (
-          <p className="pg-feedback">
-            Attempt recorded for: <strong>{recognizedText}</strong>
-          </p>
-        )}
-        {score !== null && (
-          <p className="pg-feedback">
-            Score: <strong>{score}</strong>
-          </p>
-        )}
-        {feedback && <p className="pg-feedback">{feedback}</p>}
+        {/* Feedback from backend */}
+        {feedbackScript &&
+          status !== "game-over" &&
+          status !== "level-complete" && (
+            <p className="pg-feedback">
+              <strong>Coach tip:</strong> {feedbackScript}
+            </p>
+          )}
         {error && <p className="pg-error">{error}</p>}
 
         {status === "correct" && (
@@ -407,9 +263,7 @@ export default function WordObstacleGame() {
             animate={
               isRunning
                 ? {
-                    // x: run → reach rock → apex → land → run to flag
                     x: [0, ROCK_X, JUMP_APEX_X, LAND_X, RUN_DISTANCE],
-                    // y: flat → flat → up → down → flat
                     y: [0, 0, -JUMP_HEIGHT, 0, 0],
                   }
                 : { x: 0, y: 0 }
@@ -418,41 +272,32 @@ export default function WordObstacleGame() {
               isRunning
                 ? {
                     duration: RUN_DURATION,
-                    times: [0, 0.35, 0.5, 0.65, 1], // % of the animation when each keyframe happens
+                    times: [0, 0.35, 0.5, 0.65, 1],
                     ease: "linear",
                     type: "tween",
                   }
                 : {
-                    duration: 0.01, // instant snap back to start (smoothing currently disabled but is possible)
+                    duration: 0.01,
                   }
             }
           >
             <div
-              className={
-                "pg-player-sprite " + (isRunning ? "run" : "idle")
-              }
+              className={"pg-player-sprite " + (isRunning ? "run" : "idle")}
               style={{ backgroundImage: `url(${dinoSprite})` }}
             />
           </motion.div>
 
           {/* Rock */}
-          <div className="pg-obstacle">
-            🪨
-          </div>
+          <div className="pg-obstacle">🪨</div>
 
           {/* Finish flag */}
-          <div className="pg-finish">
-            🏁
-          </div>
+          <div className="pg-finish">🏁</div>
         </div>
 
         {/* Lives under the scene */}
         <div className="pg-lives-bottom">
           {Array.from({ length: MAX_LIVES }).map((_, i) => (
-            <span
-              key={i}
-              className={i < lives ? "pg-life full" : "pg-life"}
-            >
+            <span key={i} className={i < lives ? "pg-life full" : "pg-life"}>
               ❤️
             </span>
           ))}
