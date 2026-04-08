@@ -1,19 +1,51 @@
 // src/pages/Lessons.jsx
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { motion } from "framer-motion";
 import NavBar from "../components/NavBar";
 import Footer from "../components/Footer";
 import LessonCard from "../components/LessonCard";
 import VideoPlayer from "../components/VideoPlayer";
-import lessons from "../../public/video_data/Lessons";
+import { supabase } from "../supabaseClient";
 
 const CATEGORIES = ["All", "Reading", "Speaking", "Vocabulary", "Grammar", "Writing"];
 
 export default function Lessons() {
+  const [lessons, setLessons] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [activeLesson, setActiveLesson] = useState(null);
   const [activeCategory, setActiveCategory] = useState("All");
   const [search, setSearch] = useState("");
   const playerRef = useRef(null);
+
+  useEffect(() => {
+    (async () => {
+      const { data, error: fetchError } = await supabase
+        .from("videos")
+        .select("*")
+        .order("created_at", { ascending: true });
+
+      if (fetchError) {
+        setError("Could not load lessons.");
+      } else {
+        // Map snake_case DB fields to camelCase for components
+        setLessons(data.map((row) => ({
+          id:           row.id,
+          title:        row.title,
+          description:  row.description,
+          category:     row.category,
+          ageGroup:     row.age_group,
+          duration:     row.duration,
+          level:        row.level,
+          color:        row.color,
+          accentColor:  row.accent_color,
+          emoji:        row.emoji,
+          supabasePath: row.supabase_path,
+        })));
+      }
+      setLoading(false);
+    })();
+  }, []);
 
   const filtered = lessons.filter((l) => {
     const matchCat = activeCategory === "All" || l.category === activeCategory;
@@ -35,6 +67,18 @@ export default function Lessons() {
       playerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 80);
   };
+
+  if (loading) return (
+    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "linear-gradient(160deg, #ECFDF5 0%, #D1FAE5 100%)" }}>
+      <p style={{ fontFamily: "'Nunito', sans-serif", fontWeight: 700, color: "#065F46" }}>Loading lessons…</p>
+    </div>
+  );
+
+  if (error) return (
+    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "linear-gradient(160deg, #ECFDF5 0%, #D1FAE5 100%)" }}>
+      <p style={{ fontFamily: "'Nunito', sans-serif", fontWeight: 700, color: "#DC2626" }}>{error}</p>
+    </div>
+  );
 
   return (
     <div
