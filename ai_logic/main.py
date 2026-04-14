@@ -492,6 +492,7 @@ class ReaderSessionRequest(BaseModel):
     child_id:        str
     user_id:         Optional[str] = None
     native_language: str = "Unknown"
+    student_id:      Optional[str] = None
 
 class SentenceInfo(BaseModel):
     index:           int
@@ -518,21 +519,21 @@ def _create_reading_progress_session(
     user_id: Optional[str],
     book_id: int,
     page_number: int,
+    student_id: Optional[str] = None,
 ) -> Optional[str]:
-    if not user_id:
+    if not user_id and not student_id:
         return None
     try:
         resp = (
             supabase.table("reading_progress_sessions")
-            .insert(
-                {
-                    "user_id": user_id,
-                    "book_id": book_id,
-                    "progress_percent": 0,
-                    "current_page": page_number,
-                    "last_read_at": "now()",
-                }
-            )
+            .insert({
+                "user_id":          user_id or student_id,
+                "book_id":          book_id,
+                "progress_percent": 0,
+                "current_page":     page_number,
+                "last_read_at":     "now()",
+                "student_id":       student_id,
+            })
             .execute()
         )
         if resp.data:
@@ -547,18 +548,20 @@ def _add_sentence_score(
     sentence_index: int,
     sentence_text: str,
     score: float,
+    student_id: Optional[str] = None,
+    book_id: Optional[int] = None,
 ):
     if not progress_session_id:
         return
     try:
-        supabase.table("reading_sentence_scores").insert(
-            {
-                "session_id": progress_session_id,
-                "sentence_index": sentence_index,
-                "sentence_text": sentence_text,
-                "score": score,
-            }
-        ).execute()
+        supabase.table("reading_sentence_scores").insert({
+            "session_id":     progress_session_id,
+            "sentence_index": sentence_index,
+            "sentence_text":  sentence_text,
+            "score":          score,
+            "student_id":     student_id,
+            "book_id":        book_id,
+        }).execute()
     except Exception as exc:
         log.warning(f"Failed to insert sentence score: {exc}")
 
@@ -634,10 +637,13 @@ async def new_reader_session(req: ReaderSessionRequest):
         user_id=req.user_id,
         book_id=req.book_id,
         page_number=req.page_number,
+        student_id=req.student_id,
     )
     _reader_session_meta[session_id] = {
-        "total_sentences": len(sentences),
+        "total_sentences":    len(sentences),
         "progress_session_id": progress_session_id,
+        "student_id":         req.student_id,
+        "book_id":            req.book_id,
     }
     log.info(f"Reader session {session_id}: {len(sentences)} sentences, book={req.book_id} p{req.page_number}")
     return ReaderSessionResponse(
@@ -697,12 +703,15 @@ async def assess_sentence_endpoint(
         current = result["current_result"]
 
         score = round(current["overall_score"], 1)
+        session_meta = _reader_session_meta.get(session_id, {})
         _add_sentence_score(
             progress_session_id=progress_session_id
-            or _reader_session_meta.get(session_id, {}).get("progress_session_id"),
+            or session_meta.get("progress_session_id"),
             sentence_index=sentence_index,
             sentence_text=target_sentence.strip(),
             score=score,
+            student_id=session_meta.get("student_id"),
+            book_id=session_meta.get("book_id"),
         )
         total_sentences = _reader_session_meta.get(session_id, {}).get("total_sentences")
         progress_pct = None
