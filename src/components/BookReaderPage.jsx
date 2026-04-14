@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import BookReader from "./BookReader";
+import { useAuth } from "../context/AuthContext";
 
 const API_BASE = "http://localhost:8000/api/v1";
 
 export default function BooksReaderPage() {
+  const { studentSession } = useAuth();  // ← get student session
   const [books, setBooks] = useState([]);
   const [selectedRaz, setSelectedRaz] = useState("");
   const [selectedBookId, setSelectedBookId] = useState("");
@@ -61,68 +63,21 @@ export default function BooksReaderPage() {
   return (
     <>
       <style>{`
-        /* ── Page shell ── */
-        .brp-shell {
-          display: flex;
-          min-height: 100vh;
-          overflow-x: hidden;
-          padding: 20px;
-          box-sizing: border-box;
-          gap: 20px;
-          align-items: flex-start;
-        }
-
-        /* Sidebar: sticky so it stays visible while page scrolls */
-        .brp-sidebar {
-          width: 280px;
-          flex-shrink: 0;
-          display: flex;
-          flex-direction: column;
-          gap: 14px;
-          position: sticky;
-          top: 20px;
-          max-height: calc(100vh - 40px);
-          overflow-y: auto;
-        }
-
-        /* Reader area: centres the fixed-width book card */
-        .brp-reader {
-          flex: 1;
-          min-width: 0;
-          display: flex;
-          align-items: flex-start;
-          justify-content: center;
-        }
-
-        /* ── Mobile: vertical stack, natural scroll ── */
+        .brp-shell { display: flex; min-height: 100vh; overflow-x: hidden; padding: 20px; box-sizing: border-box; gap: 20px; align-items: flex-start; }
+        .brp-sidebar { width: 280px; flex-shrink: 0; display: flex; flex-direction: column; gap: 14px; position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; }
+        .brp-reader { flex: 1; min-width: 0; display: flex; align-items: flex-start; justify-content: center; }
         @media (max-width: 768px) {
-          .brp-shell {
-            flex-direction: column;
-            height: auto;
-            overflow: visible;
-            padding: 14px;
-          }
-          .brp-sidebar {
-            width: 100%;
-          }
-          .brp-reader {
-            width: 100%;
-          }
+          .brp-shell { flex-direction: column; height: auto; overflow: visible; padding: 14px; }
+          .brp-sidebar { width: 100%; }
+          .brp-reader { width: 100%; }
         }
       `}</style>
 
       <div className="brp-shell">
-        {/* ── Sidebar ── */}
         <div className="brp-sidebar">
           <h1 style={{ fontSize: 28, fontWeight: 800, color: "#fff", margin: 0 }}>Reader</h1>
 
-          {/* Book selection card */}
-          <div style={{
-            display: "flex", flexDirection: "column", gap: 14,
-            padding: 18, borderRadius: 14,
-            background: "rgba(255,255,255,0.95)",
-            boxShadow: "0 8px 32px rgba(0,0,0,0.1)",
-          }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: 18, borderRadius: 14, background: "rgba(255,255,255,0.95)", boxShadow: "0 8px 32px rgba(0,0,0,0.1)" }}>
             <div>
               <label style={labelStyle}>Reading Level</label>
               <select value={selectedRaz} onChange={(e) => setSelectedRaz(e.target.value)} style={selectStyle}>
@@ -135,9 +90,7 @@ export default function BooksReaderPage() {
 
             <div>
               <label style={labelStyle}>Book Title</label>
-              <select
-                value={selectedBookId}
-                onChange={(e) => setSelectedBookId(e.target.value)}
+              <select value={selectedBookId} onChange={(e) => setSelectedBookId(e.target.value)}
                 disabled={!booksForSelectedRaz.length}
                 style={{ ...selectStyle, opacity: booksForSelectedRaz.length ? 1 : 0.55, cursor: booksForSelectedRaz.length ? "pointer" : "not-allowed" }}
               >
@@ -155,31 +108,25 @@ export default function BooksReaderPage() {
             )}
           </div>
 
-          {/* How to use */}
-          <div style={{
-            padding: 16, borderRadius: 14, fontSize: 13, color: "#555", lineHeight: 1.7,
-            background: "rgba(255,255,255,0.88)", boxShadow: "0 4px 12px rgba(0,0,0,0.07)",
-          }}>
+          <div style={{ padding: 16, borderRadius: 14, fontSize: 13, color: "#555", lineHeight: 1.7, background: "rgba(255,255,255,0.88)", boxShadow: "0 4px 12px rgba(0,0,0,0.07)" }}>
             <strong style={{ display: "block", marginBottom: 6, fontSize: 14, color: "#333" }}>How to Use</strong>
             <div>• Select a reading level</div>
             <div>• Choose a book</div>
-            <div>• Click <em>Read Page</em> to hear it</div>
+            <div>• Click <em>Play sentence</em> to hear it</div>
             <div>• Words highlight as they're read</div>
             <div>• Click any word for its definition</div>
           </div>
         </div>
 
-        {/* ── Reader area ── */}
         <div className="brp-reader">
           {selectedBook
-            ? <BookReader bookId={selectedBook.id} useApi={true} />
+            ? <BookReader
+                bookId={selectedBook.id}
+                useApi={true}
+                studentId={studentSession?.id || null}   // ← pass student UUID
+              />
             : (
-              <div style={{
-                flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-                background: "rgba(255,255,255,0.95)", borderRadius: 16, padding: 40,
-                textAlign: "center", color: "#999", fontSize: 17,
-                boxShadow: "0 8px 32px rgba(0,0,0,0.1)",
-              }}>
+              <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,0.95)", borderRadius: 16, padding: 40, textAlign: "center", color: "#999", fontSize: 17, boxShadow: "0 8px 32px rgba(0,0,0,0.1)" }}>
                 ← Select a book to start reading
               </div>
             )
@@ -190,14 +137,5 @@ export default function BooksReaderPage() {
   );
 }
 
-const labelStyle = {
-  display: "block", fontSize: 11, fontWeight: 700, color: "#888",
-  marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.7px",
-};
-
-const selectStyle = {
-  width: "100%", padding: "10px 12px", borderRadius: 8,
-  border: "2px solid #e8e8e8", fontSize: 14, fontWeight: 500,
-  background: "#fff", cursor: "pointer", outline: "none",
-  transition: "border-color 0.2s",
-};
+const labelStyle = { display: "block", fontSize: 11, fontWeight: 700, color: "#888", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.7px" };
+const selectStyle = { width: "100%", padding: "10px 12px", borderRadius: 8, border: "2px solid #e8e8e8", fontSize: 14, fontWeight: 500, background: "#fff", cursor: "pointer", outline: "none", transition: "border-color 0.2s" };

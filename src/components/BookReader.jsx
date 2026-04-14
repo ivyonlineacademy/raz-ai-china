@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import "./BookReader.css";
 
 const BOOKS_API_BASE = "http://localhost:8000/api/v1";
-const AI_LOGIC_API_BASE = import.meta.env.VITE_AI_LOGIC_API_BASE || "http://localhost:8000";
+const AI_LOGIC_API_BASE = import.meta.env.VITE_AI_LOGIC_API_BASE || "http://localhost:8001";
 const DEFAULT_CHILD_ID = "book-reader";
 const RECORDING_MS = 5000;
 
@@ -22,26 +22,20 @@ function normalizeToken(value) {
 
 function buildSentenceRanges(pageWords, sentences) {
   if (!Array.isArray(pageWords) || !Array.isArray(sentences)) return [];
-
   const normalizedWords = pageWords.map((word, index) => ({
     index,
     token: normalizeToken(word?.text),
   }));
-
   let cursor = 0;
-
   return sentences.map((sentence) => {
     const tokens = String(sentence?.text || "")
       .split(/\s+/)
       .map(normalizeToken)
       .filter(Boolean);
-
     if (!tokens.length) return null;
-
     let start = null;
     let lastMatch = null;
     let searchIndex = cursor;
-
     for (const token of tokens) {
       let matched = false;
       while (searchIndex < normalizedWords.length) {
@@ -56,13 +50,13 @@ function buildSentenceRanges(pageWords, sentences) {
       }
       if (!matched) return null;
     }
-
     cursor = searchIndex;
     return start === null || lastMatch === null ? null : { start, end: lastMatch };
   });
 }
 
-function BookReader({ bookId, useApi = true }) {
+// studentId prop added — passed from BookReaderPage
+function BookReader({ bookId, useApi = true, studentId = null }) {
   const navigate = useNavigate();
 
   const [book, setBook] = useState(null);
@@ -169,7 +163,7 @@ function BookReader({ bookId, useApi = true }) {
       try {
         setError(null); setBook(null); setCurrentPageIndex(0); resetCoachState();
         const res = await fetch(getBookUrl());
-        if (!res.ok) throw new Error(`Failed to load book data from ${url}`);
+        if (!res.ok) throw new Error(`Failed to load book data`);
         setBook(await res.json());
       } catch (e) { setError(e.message || "Failed to load book"); }
     }
@@ -191,8 +185,9 @@ function BookReader({ bookId, useApi = true }) {
           body: JSON.stringify({
             book_id: Number(bookId),
             page_number: page.pageNumber,
-            child_id: DEFAULT_CHILD_ID,
+            child_id: studentId || DEFAULT_CHILD_ID,
             native_language: "Unknown",
+            student_id: studentId || null,   // ← pass student UUID
           }),
         });
 
@@ -272,10 +267,12 @@ function BookReader({ bookId, useApi = true }) {
     const formData = new FormData();
     formData.append("audio", audioBlob, "sentence-attempt.webm");
     formData.append("session_id", readerSession.session_id);
-    formData.append("child_id", DEFAULT_CHILD_ID);
+    formData.append("child_id", studentId || DEFAULT_CHILD_ID);
     formData.append("target_sentence", currentSentence.text);
     formData.append("sentence_index", String(currentSentence.index));
     formData.append("native_language", "Unknown");
+    formData.append("student_id", studentId || "");   // ← pass student UUID
+    formData.append("book_id", String(bookId));        // ← pass book id
 
     const res = await fetch(`${AI_LOGIC_API_BASE}/reader/assess`, { method: "POST", body: formData });
     let data = null;
@@ -306,7 +303,7 @@ function BookReader({ bookId, useApi = true }) {
   const startRecording = async () => {
     if (!currentSentence) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setError("Audio recording is not supported in this browser. Try Chrome or Safari with microphone access enabled.");
+      setError("Audio recording is not supported in this browser.");
       return;
     }
     if (isRecording) return;
@@ -323,13 +320,13 @@ function BookReader({ bookId, useApi = true }) {
       mediaRecorderRef.current = recorder;
 
       recorder.ondataavailable = (e) => { if (e.data.size > 0) audioChunksRef.current.push(e.data); };
-      recorder.onerror = () => { setError("The microphone recording failed. Try again."); setCoachStatus("ready"); cleanupRecording(); };
+      recorder.onerror = () => { setError("The microphone recording failed."); setCoachStatus("ready"); cleanupRecording(); };
       recorder.onstop = async () => {
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
         cleanupRecording();
-        if (!blob.size) { setError("I didn't hear anything. Try speaking a bit louder."); setCoachStatus("ready"); return; }
+        if (!blob.size) { setError("I didn't hear anything. Try speaking louder."); setCoachStatus("ready"); return; }
         try { await submitSentenceAttempt(blob); }
-        catch (err) { console.error("Sentence assessment failed:", err); setError(err.message || "The sentence assessment request failed."); setCoachStatus("ready"); }
+        catch (err) { console.error("Sentence assessment failed:", err); setError(err.message || "Assessment failed."); setCoachStatus("ready"); }
       };
 
       recorder.start();
@@ -337,8 +334,7 @@ function BookReader({ bookId, useApi = true }) {
         if (recorder.state !== "inactive") recorder.stop();
       }, RECORDING_MS);
     } catch (err) {
-      console.error("Error starting recording:", err);
-      setError("The microphone is not ready yet. Check permissions and try again.");
+      setError("Microphone not ready. Check permissions and try again.");
       setCoachStatus("ready"); cleanupRecording();
     }
   };
@@ -453,101 +449,15 @@ function BookReader({ bookId, useApi = true }) {
   return (
     <>
       <style>{`
-        .br-outer {
-          display: flex;
-          align-items: flex-start;
-          justify-content: center;
-          gap: 14px;
-          width: 100%;
-          min-height: calc(100vh - 96px);
-        }
-
-        .br-card {
-          background: rgba(255,255,255,0.97);
-          border-radius: 16px;
-          padding: 14px 16px;
-          box-shadow: 0 8px 32px rgba(0,0,0,0.12);
-          display: flex;
-          flex-direction: column;
-          width: 560px;
-          flex-shrink: 0;
-        }
-
-        .br-topbar {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding-bottom: 10px;
-          border-bottom: 2px solid #f0f0f0;
-          flex-shrink: 0;
-          gap: 8px;
-        }
-
-        .br-page-area {
-          height: calc(100vh - 220px);
-          min-height: 500px;
-          overflow: hidden;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 8px 0;
-        }
-
-        .br-coach-panel {
-          flex-shrink: 0;
-          border-top: 2px solid #f0f0f0;
-          padding-top: 10px;
-          margin-top: 6px;
-        }
-
-        .br-word-helper {
-          flex-shrink: 0;
-          height: 140px;
-          display: flex;
-          flex-direction: column;
-          border-top: 2px solid #f0f0f0;
-          padding-top: 8px;
-          margin-top: 6px;
-          gap: 6px;
-        }
-
-        .br-word-helper-header {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          flex-shrink: 0;
-        }
-
-        .br-word-helper-body {
-          flex: 1;
-          min-height: 0;
-          overflow-y: auto;
-          background: #f8f9fa;
-          border: 2px solid #e8e8e8;
-          border-radius: 8px;
-          padding: 8px 12px;
-          font-size: 13px;
-          color: #555;
-          line-height: 1.55;
-          word-break: break-word;
-        }
-
-        .br-nav-btn {
-          width: 48px;
-          height: 48px;
-          border-radius: 50%;
-          border: none;
-          font-size: 19px;
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          flex-shrink: 0;
-          transition: all 0.2s;
-          position: sticky;
-          top: calc(50vh - 80px);
-        }
-
+        .br-outer { display: flex; align-items: flex-start; justify-content: center; gap: 14px; width: 100%; min-height: calc(100vh - 96px); }
+        .br-card { background: rgba(255,255,255,0.97); border-radius: 16px; padding: 14px 16px; box-shadow: 0 8px 32px rgba(0,0,0,0.12); display: flex; flex-direction: column; width: 560px; flex-shrink: 0; }
+        .br-topbar { display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px; border-bottom: 2px solid #f0f0f0; flex-shrink: 0; gap: 8px; }
+        .br-page-area { height: calc(100vh - 220px); min-height: 500px; overflow: hidden; display: flex; align-items: center; justify-content: center; padding: 8px 0; }
+        .br-coach-panel { flex-shrink: 0; border-top: 2px solid #f0f0f0; padding-top: 10px; margin-top: 6px; }
+        .br-word-helper { flex-shrink: 0; height: 140px; display: flex; flex-direction: column; border-top: 2px solid #f0f0f0; padding-top: 8px; margin-top: 6px; gap: 6px; }
+        .br-word-helper-header { display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
+        .br-word-helper-body { flex: 1; min-height: 0; overflow-y: auto; background: #f8f9fa; border: 2px solid #e8e8e8; border-radius: 8px; padding: 8px 12px; font-size: 13px; color: #555; line-height: 1.55; word-break: break-word; }
+        .br-nav-btn { width: 48px; height: 48px; border-radius: 50%; border: none; font-size: 19px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: all 0.2s; position: sticky; top: calc(50vh - 80px); }
         @media (max-width: 768px) {
           .br-outer { height: auto; min-height: unset; flex-direction: column; gap: 10px; }
           .br-nav-btn { display: none; }
@@ -556,62 +466,31 @@ function BookReader({ bookId, useApi = true }) {
           .br-word-helper { height: auto; max-height: 220px; }
           .br-mobile-nav { display: flex !important; }
         }
-
-        @media (min-width: 769px) {
-          .br-mobile-nav { display: none !important; }
-        }
+        @media (min-width: 769px) { .br-mobile-nav { display: none !important; } }
       `}</style>
 
       <div className="br-outer">
-        {/* Left nav */}
-        <button
-          className="br-nav-btn"
-          onClick={() => canGoPrev && goToPage(currentPageIndex - 1)}
-          disabled={!canGoPrev}
-          style={{
-            background: canGoPrev ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.35)",
-            color: canGoPrev ? "#667eea" : "#bbb",
-            boxShadow: canGoPrev ? "0 4px 12px rgba(0,0,0,0.15)" : "none",
-          }}
+        <button className="br-nav-btn" onClick={() => canGoPrev && goToPage(currentPageIndex - 1)} disabled={!canGoPrev}
+          style={{ background: canGoPrev ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.35)", color: canGoPrev ? "#667eea" : "#bbb", boxShadow: canGoPrev ? "0 4px 12px rgba(0,0,0,0.15)" : "none" }}
           onMouseOver={(e) => { if (canGoPrev) e.currentTarget.style.transform = "scale(1.1)"; }}
           onMouseOut={(e) => { e.currentTarget.style.transform = "scale(1)"; }}
         >◀</button>
 
-        {/* Main card */}
         <div className="br-card">
-
-          {/* Top bar: page info + coach controls + quiz button */}
           <div className="br-topbar">
             <span style={{ fontSize: 14, fontWeight: 600, color: "#666", flexShrink: 0 }}>
               Page {page.pageNumber} of {book.pages.length}
             </span>
             <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
-              <button
-                onClick={() => playSentenceModelAudio()}
+              <button onClick={() => playSentenceModelAudio()}
                 disabled={!currentSentence || loadingReaderSession || isRecording || coachStatus === "grading"}
-                style={{
-                  ...btnBase, padding: "8px 14px", fontSize: 12,
-                  background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
-                  opacity: (!currentSentence || loadingReaderSession) ? 0.6 : 1,
-                  cursor: (!currentSentence || loadingReaderSession) ? "not-allowed" : "pointer",
-                }}
+                style={{ ...btnBase, padding: "8px 14px", fontSize: 12, background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)", opacity: (!currentSentence || loadingReaderSession) ? 0.6 : 1, cursor: (!currentSentence || loadingReaderSession) ? "not-allowed" : "pointer" }}
               >{coachButtonLabel}</button>
-
-              <button
-                onClick={startRecording}
+              <button onClick={startRecording}
                 disabled={!currentSentence || loadingReaderSession || coachStatus === "playing-model" || coachStatus === "grading" || coachStatus === "complete"}
-                style={{
-                  ...btnBase, padding: "8px 14px", fontSize: 12,
-                  background: isRecording
-                    ? "linear-gradient(135deg, #f093fb 0%, #f5576c 100%)"
-                    : "linear-gradient(135deg, #4CAF50 0%, #45a049 100%)",
-                  opacity: (!currentSentence || loadingReaderSession) ? 0.6 : 1,
-                  cursor: (!currentSentence || loadingReaderSession) ? "not-allowed" : "pointer",
-                }}
+                style={{ ...btnBase, padding: "8px 14px", fontSize: 12, background: isRecording ? "linear-gradient(135deg, #f093fb 0%, #f5576c 100%)" : "linear-gradient(135deg, #4CAF50 0%, #45a049 100%)", opacity: (!currentSentence || loadingReaderSession) ? 0.6 : 1, cursor: (!currentSentence || loadingReaderSession) ? "not-allowed" : "pointer" }}
               >{isRecording ? "🎙 Listening..." : "🎙 Say it"}</button>
-
-              <button
-                onClick={handleProceedToQuiz}
+              <button onClick={handleProceedToQuiz}
                 style={{ ...btnBase, padding: "8px 14px", fontSize: 12, background: "linear-gradient(135deg, #FFB703 0%, #FB8500 100%)" }}
                 onMouseOver={(e) => { e.currentTarget.style.transform = "translateY(-1px)"; }}
                 onMouseOut={(e) => { e.currentTarget.style.transform = "translateY(0)"; }}
@@ -622,12 +501,10 @@ function BookReader({ bookId, useApi = true }) {
           <audio ref={audioRef} preload="auto" style={{ display: "none" }} />
           <audio ref={definitionAudioRef} preload="auto" style={{ display: "none" }} />
 
-          {/* Page image */}
           <div className="br-page-area">
             <PageWithOverlay page={page} onWordClick={(w) => { stopDefinitionAudio(); handleWordClick(w); }} />
           </div>
 
-          {/* Mobile prev/next */}
           <div className="br-mobile-nav" style={{ justifyContent: "space-between", display: "none", paddingTop: 8 }}>
             <button onClick={() => canGoPrev && goToPage(currentPageIndex - 1)} disabled={!canGoPrev}
               style={{ ...btnBase, padding: "9px 20px", fontSize: 13, background: canGoPrev ? "linear-gradient(135deg,#667eea,#764ba2)" : "#ccc" }}
@@ -637,7 +514,6 @@ function BookReader({ bookId, useApi = true }) {
             >Next ▶</button>
           </div>
 
-          {/* Sentence coach panel */}
           <div className="br-coach-panel">
             <div style={{ padding: "10px 12px", borderRadius: 10, background: "#f8f9fa", border: "2px solid #e9ecef", color: "#444" }}>
               {loadingReaderSession ? (
@@ -647,13 +523,11 @@ function BookReader({ bookId, useApi = true }) {
                   <div style={{ fontSize: 11, fontWeight: 700, color: "#667eea", marginBottom: 5, textTransform: "uppercase", letterSpacing: "0.5px" }}>
                     Sentence {currentSentenceIndex + 1} of {readerSession?.sentences?.length || 0}
                   </div>
-                  <div style={{ fontSize: 15, lineHeight: 1.5, fontWeight: 600, marginBottom: 4 }}>
-                    {currentSentence.text}
-                  </div>
+                  <div style={{ fontSize: 15, lineHeight: 1.5, fontWeight: 600, marginBottom: 4 }}>{currentSentence.text}</div>
                   <div style={{ fontSize: 12, color: "#888" }}>
                     {coachStatus === "idle" && "Play the sentence, then record the student response."}
                     {coachStatus === "playing-model" && "Listen to the model reading."}
-                    {coachStatus === "ready" && "Try the same sentence again. The page will not advance until it is correct."}
+                    {coachStatus === "ready" && "Try the same sentence again."}
                     {coachStatus === "recording" && "Recording now... speak clearly."}
                     {coachStatus === "grading" && "Checking pronunciation..."}
                     {coachStatus === "passed" && "Correct. Moving to the next sentence."}
@@ -665,9 +539,7 @@ function BookReader({ bookId, useApi = true }) {
                     </div>
                   )}
                   {sentenceFeedback && (
-                    <div style={{ marginTop: 5, fontSize: 13, lineHeight: 1.5, color: "#444" }}>
-                      {sentenceFeedback}
-                    </div>
+                    <div style={{ marginTop: 5, fontSize: 13, lineHeight: 1.5, color: "#444" }}>{sentenceFeedback}</div>
                   )}
                 </>
               ) : (
@@ -676,22 +548,12 @@ function BookReader({ bookId, useApi = true }) {
             </div>
           </div>
 
-          {/* Word helper */}
           <div className="br-word-helper">
             <div className="br-word-helper-header">
-              <span style={{ fontSize: 11, fontWeight: 700, color: "#999", textTransform: "uppercase", letterSpacing: "0.8px" }}>
-                📖 Word Helper
-              </span>
+              <span style={{ fontSize: 11, fontWeight: 700, color: "#999", textTransform: "uppercase", letterSpacing: "0.8px" }}>📖 Word Helper</span>
               {wordDefinition && (
-                <button
-                  onClick={handleToggleReadDefinition}
-                  style={{
-                    ...btnBase, padding: "4px 13px", fontSize: 12,
-                    background: isPlayingDefinition
-                      ? "linear-gradient(135deg,#f093fb,#f5576c)"
-                      : "linear-gradient(135deg,#4CAF50,#45a049)",
-                    boxShadow: "0 2px 6px rgba(0,0,0,0.12)",
-                  }}
+                <button onClick={handleToggleReadDefinition}
+                  style={{ ...btnBase, padding: "4px 13px", fontSize: 12, background: isPlayingDefinition ? "linear-gradient(135deg,#f093fb,#f5576c)" : "linear-gradient(135deg,#4CAF50,#45a049)", boxShadow: "0 2px 6px rgba(0,0,0,0.12)" }}
                 >{isPlayingDefinition ? "⏸ Stop" : "🔊 Read"}</button>
               )}
             </div>
@@ -701,20 +563,14 @@ function BookReader({ bookId, useApi = true }) {
               ) : wordDefinition ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <div style={{ fontSize: 15, fontWeight: 700, color: "#222", borderBottom: "1px solid #eee", paddingBottom: 4 }}>
-                    {wordDefinition.word.split(/\s+/).map((w, i) => (
-                      <span key={i} className="definition-word" style={{ marginRight: 3 }}>{w}</span>
-                    ))}
+                    {wordDefinition.word.split(/\s+/).map((w, i) => <span key={i} className="definition-word" style={{ marginRight: 3 }}>{w}</span>)}
                   </div>
                   <div style={{ fontSize: 13 }}>
-                    {wordDefinition.definition.split(/\s+/).map((w, i) => (
-                      <span key={i + wordDefinition.word.split(/\s+/).length} className="definition-word" style={{ marginRight: 3 }}>{w}</span>
-                    ))}
+                    {wordDefinition.definition.split(/\s+/).map((w, i) => <span key={i + wordDefinition.word.split(/\s+/).length} className="definition-word" style={{ marginRight: 3 }}>{w}</span>)}
                   </div>
                   <div style={{ fontSize: 13, color: "#667eea", fontWeight: 600 }}>
                     中文:{" "}
-                    {wordDefinition.chinese_translation.split(/\s+/).map((w, i) => (
-                      <span key={i + wordDefinition.word.split(/\s+/).length + wordDefinition.definition.split(/\s+/).length} className="definition-word" style={{ marginRight: 3 }}>{w}</span>
-                    ))}
+                    {wordDefinition.chinese_translation.split(/\s+/).map((w, i) => <span key={i + wordDefinition.word.split(/\s+/).length + wordDefinition.definition.split(/\s+/).length} className="definition-word" style={{ marginRight: 3 }}>{w}</span>)}
                   </div>
                 </div>
               ) : (
@@ -722,19 +578,10 @@ function BookReader({ bookId, useApi = true }) {
               )}
             </div>
           </div>
-
         </div>
 
-        {/* Right nav */}
-        <button
-          className="br-nav-btn"
-          onClick={() => canGoNext && goToPage(currentPageIndex + 1)}
-          disabled={!canGoNext}
-          style={{
-            background: canGoNext ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.35)",
-            color: canGoNext ? "#667eea" : "#bbb",
-            boxShadow: canGoNext ? "0 4px 12px rgba(0,0,0,0.15)" : "none",
-          }}
+        <button className="br-nav-btn" onClick={() => canGoNext && goToPage(currentPageIndex + 1)} disabled={!canGoNext}
+          style={{ background: canGoNext ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.35)", color: canGoNext ? "#667eea" : "#bbb", boxShadow: canGoNext ? "0 4px 12px rgba(0,0,0,0.15)" : "none" }}
           onMouseOver={(e) => { if (canGoNext) e.currentTarget.style.transform = "scale(1.1)"; }}
           onMouseOut={(e) => { e.currentTarget.style.transform = "scale(1)"; }}
         >▶</button>
@@ -752,9 +599,7 @@ function PageWithOverlay({ page, onWordClick }) {
     const el = containerRef.current;
     if (!el) return;
     const ro = new ResizeObserver((entries) => {
-      for (const e of entries) {
-        setContainerSize({ width: e.contentRect.width, height: e.contentRect.height });
-      }
+      for (const e of entries) setContainerSize({ width: e.contentRect.width, height: e.contentRect.height });
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -772,25 +617,8 @@ function PageWithOverlay({ page, onWordClick }) {
   const pad = 0.05;
 
   return (
-    <div
-      ref={containerRef}
-      style={{
-        position: "relative",
-        width: "100%",
-        height: "100%",
-        border: "2px solid #e8e8e8",
-        borderRadius: 12,
-        overflow: "hidden",
-        background: "#fff",
-        boxShadow: "0 4px 12px rgba(0,0,0,0.07)",
-      }}
-    >
-      <img
-        src={page.imageUrl}
-        alt={`Page ${page.pageNumber}`}
-        onLoad={onImgLoad}
-        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
-      />
+    <div ref={containerRef} style={{ position: "relative", width: "100%", height: "100%", border: "2px solid #e8e8e8", borderRadius: 12, overflow: "hidden", background: "#fff", boxShadow: "0 4px 12px rgba(0,0,0,0.07)" }}>
+      <img src={page.imageUrl} alt={`Page ${page.pageNumber}`} onLoad={onImgLoad} style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }} />
       <div style={{ position: "absolute", inset: 0 }}>
         {page.words?.map((word, idx) => {
           if (!rW || !rH) return null;
@@ -799,10 +627,7 @@ function PageWithOverlay({ page, onWordClick }) {
           const xPx = offX + (word.xPercent / 100) * rW - (wPx * pad) / 2;
           const yPx = offY + (word.yPercent / 100) * rH - (hPx * pad) / 2;
           return (
-            <span
-              key={idx}
-              className="word-box"
-              data-index={idx}
+            <span key={idx} className="word-box" data-index={idx}
               style={{ position: "absolute", left: xPx, top: yPx, width: wPx * (1 + pad), height: hPx * (1 + pad), cursor: "pointer" }}
               onClick={(e) => { onWordClick(word.text); e.stopPropagation(); }}
             />

@@ -3,8 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../supabaseClient";
 
-const GREEN_DARK = "#065F46";
-const GREEN_MID  = "#059669";
+const GREEN_DARK  = "#065F46";
+const GREEN_MID   = "#059669";
 const GREEN_LIGHT = "#6EE7B7";
 const GREEN_PALE  = "#D1FAE5";
 
@@ -22,9 +22,10 @@ export default function ParentDashboard() {
   const { parentUser, parentProfile, parentSignOut } = useAuth();
   const navigate = useNavigate();
 
-  const [students,     setStudents]     = useState([]);
-  const [selected,     setSelected]     = useState(null);
-  const [report,       setReport]       = useState(null);
+  const [students,      setStudents]      = useState([]);
+  const [selected,      setSelected]      = useState(null);
+  const [report,        setReport]        = useState(null);
+  const [pronReport,    setPronReport]    = useState(null);
   const [reportLoading, setReportLoading] = useState(false);
 
   // Add student form
@@ -35,8 +36,8 @@ export default function ParentDashboard() {
   const [addError,   setAddError]   = useState("");
   const [addLoading, setAddLoading] = useState(false);
 
-  // Duplicate confirmation state
-  const [dupStudent, setDupStudent] = useState(null); // existing student found
+  // Duplicate confirmation
+  const [dupStudent, setDupStudent] = useState(null);
 
   const loadStudents = async () => {
     const { data } = await supabase
@@ -48,7 +49,7 @@ export default function ParentDashboard() {
 
   useEffect(() => { if (parentProfile) loadStudents(); }, [parentProfile]);
 
-  // Add student
+  // ── Add student ──────────────────────────────────────────────────────────
   const handleAddStudent = async (e) => {
     e.preventDefault();
     setAddError(""); setAddLoading(true); setDupStudent(null);
@@ -60,7 +61,6 @@ export default function ParentDashboard() {
     const birthday = `${addYear}-${String(addMon).padStart(2,"0")}-${String(addDay).padStart(2,"0")}`;
     const name     = addName.trim();
 
-    // Check if a student with this name+birthday already exists
     const { data: existing } = await supabase
       .from("students")
       .select("id, name, birthday, parent_id")
@@ -69,18 +69,15 @@ export default function ParentDashboard() {
       .maybeSingle();
 
     if (existing) {
-      // Check if already linked to THIS parent
       const alreadyLinked = students.some((s) => s.id === existing.id);
       if (alreadyLinked) {
         setAddError(`${existing.name} is already in your student list.`);
         setAddLoading(false); return;
       }
-      // Show confirmation modal
       setDupStudent(existing);
       setAddLoading(false); return;
     }
 
-    // No existing student — create new and link
     await createAndLink(name, birthday);
     setAddLoading(false);
   };
@@ -107,39 +104,58 @@ export default function ParentDashboard() {
     loadStudents();
   };
 
-  // Load report
+  // ── Load report ──────────────────────────────────────────────────────────
   const loadReport = async (student) => {
-    setSelected(student); setReport(null); setReportLoading(true);
-    
-    // First get quiz results
+    setSelected(student); setReport(null); setPronReport(null); setReportLoading(true);
+
+    // Quiz results
     const { data: results } = await supabase
       .from("quiz_results")
       .select("book_id, correct_count, total_questions")
       .eq("named_student_id", student.id)
       .order("book_id");
 
-    if (!results || results.length === 0) {
+    if (results && results.length > 0) {
+      const bookIds = [...new Set(results.map(r => r.book_id))];
+      const { data: books } = await supabase
+        .from("books").select("id, title, raz_level").in("id", bookIds);
+      const booksMap = {};
+      (books || []).forEach(b => { booksMap[b.id] = b; });
+      setReport(results.map(r => ({ ...r, books: booksMap[r.book_id] || null })));
+    } else {
       setReport([]);
-      setReportLoading(false);
-      return;
     }
 
-    // Then get book details separately
-    const bookIds = [...new Set(results.map(r => r.book_id))];
-    const { data: books } = await supabase
-      .from("books")
-      .select("id, title, raz_level")
-      .in("id", bookIds);
+    // Pronunciation scores — average per book
+    const { data: pronScores } = await supabase
+      .from("reading_sentence_scores")
+      .select("book_id, score")
+      .eq("student_id", student.id);
 
-    const booksMap = {};
-    (books || []).forEach(b => { booksMap[b.id] = b; });
+    if (pronScores && pronScores.length > 0) {
+      const pronByBook = {};
+      pronScores.forEach(s => {
+        if (!pronByBook[s.book_id]) pronByBook[s.book_id] = [];
+        pronByBook[s.book_id].push(s.score);
+      });
 
-    const merged = results.map(r => ({
-      ...r,
-      books: booksMap[r.book_id] || null
-    }));
+      const pronSummary = Object.entries(pronByBook).map(([bookId, scores]) => ({
+        book_id: parseInt(bookId),
+        avg_score: Math.round(scores.reduce((a, b) => a + b, 0) / scores.length),
+        sentence_count: scores.length,
+      }));
 
-    setReport(merged);
+      const pronBookIds = pronSummary.map(p => p.book_id);
+      const { data: pb } = await supabase
+        .from("books").select("id, title, raz_level").in("id", pronBookIds);
+      const pronBooks = {};
+      (pb || []).forEach(b => { pronBooks[b.id] = b; });
+
+      setPronReport(pronSummary.map(p => ({ ...p, books: pronBooks[p.book_id] || null })));
+    } else {
+      setPronReport([]);
+    }
+
     setReportLoading(false);
   };
 
@@ -156,12 +172,7 @@ export default function ParentDashboard() {
         body { font-family: 'Nunito', sans-serif; }
 
         .pd-shell { min-height: 100vh; background: linear-gradient(180deg,#D1FAE5 0%,#A7F3D0 100%); font-family: 'Nunito', sans-serif; }
-
-        .pd-nav {
-          background: ${GREEN_DARK}; height: 70px; padding: 0 24px;
-          display: flex; align-items: center; justify-content: space-between;
-          position: sticky; top: 0; z-index: 50;
-        }
+        .pd-nav { background: ${GREEN_DARK}; height: 70px; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 50; }
         .pd-brand { font-family: 'Fredoka One', cursive; font-size: 20px; color: #fff; cursor: pointer; }
         .pd-nav-right { display: flex; align-items: center; gap: 12px; }
         .pd-email { font-size: 13px; color: ${GREEN_PALE}; font-weight: 600; }
@@ -174,10 +185,8 @@ export default function ParentDashboard() {
         .pd-grid { display: grid; grid-template-columns: 300px 1fr; gap: 20px; }
         @media (max-width: 700px) { .pd-grid { grid-template-columns: 1fr; } }
 
-        /* Card */
         .pd-card { background: #fff; border-radius: 20px; padding: 22px; box-shadow: 0 4px 20px rgba(6,95,70,0.1); }
 
-        /* Form */
         .pd-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
         .pd-label { font-size: 11px; font-weight: 700; color: #6B7280; text-transform: uppercase; letter-spacing: 0.6px; }
         .pd-input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 2px solid #E5E7EB; background: #F9FAFB; color: #111; font-size: 14px; font-family: 'Nunito', sans-serif; outline: none; transition: border-color 0.2s; }
@@ -187,29 +196,21 @@ export default function ParentDashboard() {
         .pd-bday-row { display: grid; grid-template-columns: 48px 1fr 68px; gap: 6px; }
 
         .pd-error { background: #FEF2F2; border: 1.5px solid #FCA5A5; border-radius: 8px; padding: 8px 12px; font-size: 12px; color: #B91C1C; font-weight: 600; margin-bottom: 10px; }
-
         .pd-btn { width: 100%; padding: 11px; border-radius: 12px; border: none; background: ${GREEN_DARK}; color: #fff; font-size: 14px; font-weight: 800; font-family: 'Nunito', sans-serif; cursor: pointer; transition: background 0.2s; box-shadow: 0 3px 12px rgba(6,95,70,0.25); }
         .pd-btn:hover:not(:disabled) { background: ${GREEN_MID}; }
         .pd-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
-        /* Student list */
-        .pd-student-item {
-          display: flex; align-items: center; justify-content: space-between;
-          padding: 11px 13px; border-radius: 12px;
-          border: 2px solid transparent; background: #F9FAFB;
-          cursor: pointer; transition: all 0.18s; margin-bottom: 8px;
-        }
+        .pd-student-item { display: flex; align-items: center; justify-content: space-between; padding: 11px 13px; border-radius: 12px; border: 2px solid transparent; background: #F9FAFB; cursor: pointer; transition: all 0.18s; margin-bottom: 8px; }
         .pd-student-item:hover { border-color: ${GREEN_MID}; background: #ECFDF5; }
         .pd-student-item.active { border-color: ${GREEN_MID}; background: #D1FAE5; }
 
-        /* Score bar */
         .pd-bar-bg { height: 6px; border-radius: 99px; background: #E5E7EB; margin-top: 5px; overflow: hidden; }
         .pd-bar-fill { height: 100%; border-radius: 99px; transition: width 0.5s ease; }
 
-        /* Report row */
         .pd-report-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 16px; padding: 13px 16px; border-radius: 12px; background: #F9FAFB; border: 1.5px solid #E5E7EB; margin-bottom: 10px; }
 
-        /* Duplicate confirmation modal */
+        .pd-section-title { font-size: 15px; font-weight: 800; color: ${GREEN_DARK}; margin: 20px 0 12px; }
+
         .pd-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.35); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 200; padding: 20px; }
         .pd-modal { background: #fff; border-radius: 20px; padding: 32px 28px; max-width: 400px; width: 100%; box-shadow: 0 20px 60px rgba(0,0,0,0.2); animation: popUp 0.3s cubic-bezier(.34,1.56,.64,1); }
         @keyframes popUp { from { opacity:0; transform: scale(0.92); } to { opacity:1; transform: scale(1); } }
@@ -219,7 +220,7 @@ export default function ParentDashboard() {
         .pd-modal-btns { display: flex; gap: 10px; }
         .pd-modal-btn-confirm { flex: 1; padding: 11px; border-radius: 12px; border: none; background: ${GREEN_DARK}; color: #fff; font-size: 14px; font-weight: 800; font-family: 'Nunito', sans-serif; cursor: pointer; transition: background 0.2s; }
         .pd-modal-btn-confirm:hover { background: ${GREEN_MID}; }
-        .pd-modal-btn-cancel  { flex: 1; padding: 11px; border-radius: 12px; border: 2px solid #E5E7EB; background: #fff; color: #374151; font-size: 14px; font-weight: 700; font-family: 'Nunito', sans-serif; cursor: pointer; transition: border-color 0.2s; }
+        .pd-modal-btn-cancel  { flex: 1; padding: 11px; border-radius: 12px; border: 2px solid #E5E7EB; background: #fff; color: #374151; font-size: 14px; font-weight: 700; font-family: 'Nunito', sans-serif; cursor: pointer; }
         .pd-modal-btn-cancel:hover { border-color: #9CA3AF; }
       `}</style>
 
@@ -229,22 +230,16 @@ export default function ParentDashboard() {
           <div className="pd-modal">
             <div className="pd-modal-title">Student already exists</div>
             <div className="pd-modal-body">
-              A student with this name and birthday was found in the system:
+              A student with this name and birthday was found:
               <div className="pd-modal-highlight">
                 👤 {dupStudent.name}<br />
                 🎂 {fmtBirthday(dupStudent.birthday)}
               </div>
-              Would you like to link this student to your account?
+              Would you like to link this student to your class?
             </div>
             <div className="pd-modal-btns">
-              <button
-                className="pd-modal-btn-confirm"
-                onClick={() => linkStudent(dupStudent.id)}
-              >Yes, link them</button>
-              <button
-                className="pd-modal-btn-cancel"
-                onClick={() => setDupStudent(null)}
-              >Cancel</button>
+              <button className="pd-modal-btn-confirm" onClick={() => linkStudent(dupStudent.id)}>Yes, link them</button>
+              <button className="pd-modal-btn-cancel"  onClick={() => setDupStudent(null)}>Cancel</button>
             </div>
           </div>
         </div>
@@ -260,7 +255,7 @@ export default function ParentDashboard() {
         </nav>
 
         <div className="pd-body">
-          <h1 className="pd-title">Teacher Dashboard</h1>
+          <h1 className="pd-title">Teacher Dashboard 👩‍🏫</h1>
 
           <div className="pd-grid">
             {/* LEFT */}
@@ -302,8 +297,7 @@ export default function ParentDashboard() {
                 {students.length === 0
                   ? <p style={{ fontSize: 13, color: "#9CA3AF", fontWeight: 600 }}>No students added yet.</p>
                   : students.map((s) => (
-                    <div
-                      key={s.id}
+                    <div key={s.id}
                       className={`pd-student-item${selected?.id === s.id ? " active" : ""}`}
                       onClick={() => loadReport(s)}
                     >
@@ -332,17 +326,27 @@ export default function ParentDashboard() {
                 </div>
               ) : (
                 <>
+                  {/* Student header */}
                   <div style={{ marginBottom: 20 }}>
                     <h2 style={{ fontSize: 20, fontWeight: 800, color: GREEN_DARK }}>{selected.name}'s Report</h2>
                     <div style={{ fontSize: 12, color: "#9CA3AF", fontWeight: 600, marginTop: 2 }}>🎂 {fmtBirthday(selected.birthday)}</div>
 
-                    {report.length > 0 && (() => {
+                    {/* Summary stats */}
+                    {report && report.length > 0 && (() => {
                       const totalCorrect = report.reduce((a,r) => a + r.correct_count, 0);
                       const totalQ       = report.reduce((a,r) => a + r.total_questions, 0);
                       const avg          = totalQ ? Math.round((totalCorrect / totalQ) * 100) : 0;
+                      const pronAvg      = pronReport && pronReport.length > 0
+                        ? Math.round(pronReport.reduce((a,r) => a + r.avg_score, 0) / pronReport.length)
+                        : null;
                       return (
                         <div style={{ display:"flex", gap:12, marginTop:14, flexWrap:"wrap" }}>
-                          {[["Quizzes", report.length], ["Avg Score", `${avg}%`], ["Correct", `${totalCorrect}/${totalQ}`]].map(([l,v],i) => (
+                          {[
+                            ["Quizzes", report.length],
+                            ["Quiz Avg", `${avg}%`],
+                            ["Correct", `${totalCorrect}/${totalQ}`],
+                            ...(pronAvg !== null ? [["Pron Avg", `${pronAvg}%`]] : []),
+                          ].map(([l,v],i) => (
                             <div key={i} style={{ background: GREEN_PALE, borderRadius:12, padding:"10px 16px", minWidth:90 }}>
                               <div style={{ fontSize:10, fontWeight:700, color:GREEN_MID, textTransform:"uppercase", letterSpacing:"0.5px", marginBottom:4 }}>{l}</div>
                               <div style={{ fontSize:22, fontWeight:800, color:GREEN_DARK }}>{v}</div>
@@ -353,25 +357,55 @@ export default function ParentDashboard() {
                     })()}
                   </div>
 
-                  {report.length === 0
-                    ? <p style={{ fontSize:14, color:"#9CA3AF", fontWeight:600 }}>No quiz results yet for this student.</p>
-                    : report.map((r, i) => {
-                      const p = pct(r);
-                      return (
+                  {/* Quiz results */}
+                  {report && report.length > 0 && (
+                    <>
+                      <div className="pd-section-title">🎯 Quiz Results</div>
+                      {report.map((r, i) => {
+                        const p = pct(r);
+                        return (
+                          <div key={i} className="pd-report-row">
+                            <div>
+                              <div style={{ fontWeight:700, color:GREEN_DARK, fontSize:14 }}>{r.books?.title || `Book #${r.book_id}`}</div>
+                              <div style={{ fontSize:11, color:"#9CA3AF", marginTop:2 }}>Level {(r.books?.raz_level||"?").toUpperCase()}</div>
+                              <div className="pd-bar-bg">
+                                <div className="pd-bar-fill" style={{ width:`${p}%`, background:scoreColor(p) }} />
+                              </div>
+                            </div>
+                            <div style={{ fontSize:13, color:"#9CA3AF", whiteSpace:"nowrap" }}>{r.correct_count}/{r.total_questions}</div>
+                            <div style={{ fontSize:20, fontWeight:800, color:scoreColor(p), minWidth:48, textAlign:"right" }}>{p}%</div>
+                          </div>
+                        );
+                      })}
+                    </>
+                  )}
+
+                  {/* Pronunciation scores */}
+                  {pronReport && pronReport.length > 0 && (
+                    <>
+                      <div className="pd-section-title">🎙️ Pronunciation Scores</div>
+                      {pronReport.map((r, i) => (
                         <div key={i} className="pd-report-row">
                           <div>
                             <div style={{ fontWeight:700, color:GREEN_DARK, fontSize:14 }}>{r.books?.title || `Book #${r.book_id}`}</div>
-                            <div style={{ fontSize:11, color:"#9CA3AF", marginTop:2 }}>Level {(r.books?.raz_level||"?").toUpperCase()}</div>
+                            <div style={{ fontSize:11, color:"#9CA3AF", marginTop:2 }}>
+                              {r.sentence_count} sentence{r.sentence_count !== 1 ? "s" : ""} graded · Level {(r.books?.raz_level||"?").toUpperCase()}
+                            </div>
                             <div className="pd-bar-bg">
-                              <div className="pd-bar-fill" style={{ width:`${p}%`, background:scoreColor(p) }} />
+                              <div className="pd-bar-fill" style={{ width:`${r.avg_score}%`, background:scoreColor(r.avg_score) }} />
                             </div>
                           </div>
-                          <div style={{ fontSize:13, color:"#9CA3AF", whiteSpace:"nowrap" }}>{r.correct_count}/{r.total_questions}</div>
-                          <div style={{ fontSize:20, fontWeight:800, color:scoreColor(p), minWidth:48, textAlign:"right" }}>{p}%</div>
+                          <div style={{ fontSize:13, color:"#9CA3AF", whiteSpace:"nowrap" }}>{r.sentence_count} sentences</div>
+                          <div style={{ fontSize:20, fontWeight:800, color:scoreColor(r.avg_score), minWidth:48, textAlign:"right" }}>{r.avg_score}%</div>
                         </div>
-                      );
-                    })
-                  }
+                      ))}
+                    </>
+                  )}
+
+                  {/* Empty state */}
+                  {report && report.length === 0 && pronReport && pronReport.length === 0 && (
+                    <p style={{ fontSize:14, color:"#9CA3AF", fontWeight:600 }}>No results yet for this student.</p>
+                  )}
                 </>
               )}
             </div>
