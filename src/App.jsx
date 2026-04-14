@@ -11,6 +11,7 @@ import GameScene from './Boulder_Game/GameScene';
 import BookReaderPage from './components/BookReaderPage';
 import PronunciationGamePage from './pages/PronunciationGamePage';
 import BookQuizPage from './components/BookQuizPage';
+import Lessons from './pages/Lessons';
 
 // Auth pages
 import LoginPage        from './pages/LoginPage';
@@ -72,6 +73,10 @@ export default function App() {
         }/>
         {/* Quiz is accessible to guests too — modal handles identity */}
         <Route path="/quiz/:bookId" element={<BookQuizPage />}/>
+
+        <Route path="/lessons" element={
+          <ProtectedRoute allow="student"><Lessons /></ProtectedRoute>
+        }/>
 
         {/* ── Parent-only ── */}
         <Route path="/parent" element={
