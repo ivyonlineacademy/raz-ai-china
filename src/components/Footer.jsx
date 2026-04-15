@@ -3,17 +3,29 @@ import React from "react";
 export default function Footer() {
   return (
     <div style={{
-      position:"fixed",
-      bottom:0,
-      justifyContent: 'center',
-      textAlign: 'center',
-      padding: '16px',
-      backgroundColor: '#065F46',
-      color: '#D1FAE5',
-      left: 0,            
-      width: "100%"
+      width: '100%',
+      background: '#065F46',
+      padding: '24px 60px',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      boxSizing: 'border-box',
+      flexWrap: 'wrap',
+      gap: '8px',
     }}>
-      © 2025 IvyRead Learning App
+      <div style={{
+        fontFamily: "'Fredoka One', cursive",
+        fontSize: '20px',
+        color: '#fff',
+      }}>
+        🌱 IvyRead
+      </div>
+      <span style={{ fontSize: '13px', color: '#6EE7B7', fontWeight: 600, fontFamily: "'Nunito', sans-serif" }}>
+        © 2025 IvyRead Learning
+      </span>
+      <span style={{ fontSize: '12px', color: '#A7F3D0', fontFamily: "'Nunito', sans-serif" }}>
+        📘 Developed by American school teachers
+      </span>
     </div>
-  )
+  );
 }
