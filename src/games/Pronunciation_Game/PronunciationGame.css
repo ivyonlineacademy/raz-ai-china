@@ -15,7 +15,8 @@
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.12);
   padding: 32px 28px;
   width: min(96vw, 960px);
-  height: min(86vh, 720px);
+  height: auto;
+  min-height: 600px;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -31,218 +32,222 @@
 
 .pg-title {
   text-align: center;
-  font-size: 18px;
+  font-size: 22px;
   margin: 4px 0 0 0;
-  color: #047857;
+  color: #059669;
+  font-weight: 600;
 }
 
 /* word pill */
+.pg-word-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
 .pg-word {
   text-align: center;
-  font-size: 40px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  font-size: 48px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
   color: #111827;
-  margin-top: 4px;
-  padding: 8px 16px;
+  padding: 8px 24px;
+  border-radius: 16px;
+  background: #f0fdf4;
+  border: 2px solid #bbf7d0;
+}
+
+.pg-listen-btn {
+  background: #10b981;
+  color: white;
+  border: none;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  font-size: 24px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 10px rgba(16, 185, 129, 0.3);
+  transition: all 0.2s;
+}
+
+.pg-listen-btn:hover {
+  transform: scale(1.1);
+  background: #059669;
+}
+
+/* feedback box */
+.pg-feedback-box {
+  padding: 16px;
   border-radius: 12px;
-  background: rgba(191, 219, 254, 0.5);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.pg-feedback-box.retry {
+  background: #fffbeb;
+  border-left: 5px solid #f59e0b;
+  color: #92400e;
+}
+
+.pg-feedback-box.success {
+  background: #f0fdf4;
+  border-left: 5px solid #10b981;
+  color: #065f46;
+}
+
+.pg-hint {
+  font-weight: 700;
+  margin-top: 8px;
+}
+
+.pg-hint span {
+  color: #dc2626;
+  background: #fee2e2;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.pg-score-mini {
+  font-size: 12px;
+  opacity: 0.7;
+  margin-top: 4px;
 }
 
 /* buttons & feedback */
 .pg-mic-button {
   display: block;
   margin: 16px auto 0 auto;
-  padding: 12px 24px;
+  padding: 16px 40px;
   border-radius: 999px;
   border: none;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
   cursor: pointer;
-  background: #22c55e;
+  background: #10b981;
   color: white;
-  box-shadow: 0 6px 15px rgba(34, 197, 94, 0.4);
-  transition: transform 0.1s ease, box-shadow 0.1s ease, opacity 0.1s ease;
+  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.4);
+  transition: all 0.2s ease;
+}
+
+.pg-mic-button.active {
+  background: #ef4444;
+  box-shadow: 0 6px 20px rgba(239, 68, 68, 0.4);
+  animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+  100% { transform: scale(1); }
 }
 
 .pg-mic-button:disabled {
-  opacity: 0.6;
+  opacity: 0.5;
   cursor: not-allowed;
   box-shadow: none;
 }
 
-.pg-mic-button:not(:disabled):active {
-  transform: translateY(1px);
-  box-shadow: 0 3px 8px rgba(34, 197, 94, 0.4);
-}
-
-.pg-feedback,
-.pg-status,
 .pg-error {
   text-align: center;
-  margin: 4px 0;
-  font-size: 14px;
-}
-
-.pg-success {
-  color: #16a34a;
-}
-
-.pg-fail {
   color: #dc2626;
-}
-
-.pg-error {
-  color: #b91c1c;
+  background: #fee2e2;
+  padding: 8px;
+  border-radius: 8px;
+  margin: 10px 0;
 }
 
 /* end screen */
 .pg-end-screen {
   text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  padding: 40px 20px;
+  background: #f9fafb;
+  border-radius: 20px;
 }
 
-.pg-end-screen button {
-  align-self: center;
-  padding: 10px 18px;
+.pg-reset-btn {
+  margin-top: 20px;
+  padding: 12px 32px;
   border-radius: 999px;
   border: none;
-  background: #22c55e;
+  background: #10b981;
   color: white;
+  font-size: 18px;
   font-weight: 600;
   cursor: pointer;
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
 }
 
 /* scene layout */
 .pg-scene {
   position: relative;
-  border-radius: 16px;
-  /* sky → sky → grass → darker ground */
-  /* background art would go here */
-  background: linear-gradient(
-    180deg,
-    #bfdbfe 0%,
-    #bfdbfe 55%,
-    #bbf7d0 55%,
-    #22c55e 100%
-  );
+  border-radius: 20px;
+  background: linear-gradient(180deg, #bae6fd 0%, #bae6fd 60%, #86efac 60%, #22c55e 100%);
   margin-top: 16px;
-  height: 220px;
+  height: 240px;
   overflow: hidden;
+  border: 4px solid #f3f4f6;
 }
 
-/* ground strip at the bottom - also could be a single background art layer */
 .pg-ground {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   height: 48px;
-  background: linear-gradient(180deg, #16a34a, #166534);
+  background: linear-gradient(180deg, #16a34a, #15803d);
 }
 
-/* entities sitting on ground line */
-.pg-player,
-.pg-obstacle,
-.pg-finish {
+.pg-player, .pg-obstacle, .pg-finish {
   position: absolute;
-  bottom: 48px; /* same as ground height */
+  bottom: 48px;
 }
 
-/* Player on the left */
 .pg-player {
-  left: 16px;
-  display: flex;
-  align-items: flex-end;
-  will-change: transform;
-  z-index: 2; /* on top of rock */
+  left: 10%;
+  z-index: 2;
 }
 
-/* Rock in the middle */
 .pg-obstacle {
   left: 45%;
-  font-size: 32px;
-  transition: opacity 0.3s ease, transform 0.3s ease;
-  z-index: 1;
+  font-size: 40px;
 }
 
-/* Finish on the right */
 .pg-finish {
-  right: 16px;
-  font-size: 28px;
-  z-index: 1;
+  right: 5%;
+  font-size: 40px;
 }
 
-/* Lives bar under the scene */
-.pg-lives-bottom {
-  margin-top: 8px;
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-}
-
-/* lives icon - can be altered with better art */
-.pg-life {
-  font-size: 26px;
-  opacity: 0.3;
-  filter: grayscale(1);
-}
-
-.pg-life.full {
-  opacity: 1;
-  filter: none;
-}
-
-/* === Dino sprite === */
 .pg-player-sprite {
   width: 24px;
   height: 24px;
-  background-repeat: no-repeat;
+  transform: scale(4);
   image-rendering: pixelated;
-  transform-origin: bottom left;
 }
 
-/* Idle: gentle bob */
-@keyframes dino-idle-bob {
-  0%,
-  100% {
-    transform: translateY(0) scale(3.5);
-  }
-  50% {
-    transform: translateY(-3px) scale(3.5);
-  }
+/* Footer & Lives */
+.pg-footer {
+  margin-top: auto;
+  padding-top: 20px;
 }
 
-/* .pg-player-sprite.idle {
-  background-position: 0 0;
-  animation: dino-idle-bob 1.2s ease-in-out infinite;
-} */
-
-.pg-player-sprite.idle {
-  background-position: 0 0;
-  transform: scale(3.5);
-  /* no animation for idle */
+.pg-lives-bottom {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
 }
 
-/* Run animation across a 576px-wide strip (24 frames * 24px) */
-@keyframes dino-run {
-  from {
-    background-position: 0 0;
-  }
-  to {
-    background-position: -576px 0;
-  }
+.pg-life {
+  font-size: 32px;
+  filter: grayscale(1);
+  opacity: 0.2;
 }
 
-/* .pg-player-sprite.run {
-  transform: scale(3.5);
-  animation: dino-run 0.8s steps(24) infinite;
-} */
-
-.pg-player-sprite.run {
-  background-position: 0 0;  /* first frame */
-  transform: scale(3.5);
-  /* no animation for now because the art is trash apparently */
+.pg-life.full {
+  filter: none;
+  opacity: 1;
 }
